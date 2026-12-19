@@ -34,7 +34,7 @@ struct TouchStudio: View {
             HStack {
                 Text("MIXER").tracking(4).font(.headline)
                 Spacer()
-                key("Pro tools","dial.high"){ stop(); details=true }
+                key("Pro tools","dial.high"){ stop(); if panel==3 {panel=0};details=true }.disabled(processing)
                 key("","xmark"){ stop(); dismiss() }
             }
             HStack(spacing:0) {
@@ -80,6 +80,16 @@ struct TouchStudio: View {
         .onChange(of:studio.songs.first?.id) {if let song=studio.songs.first {studio.source=studio.file(song)}}
         .onChange(of:x){apply()}.onChange(of:y){apply()}
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)){_ in stop()}
+        .task(id:studio.busy) {
+            while studio.busy && !Task.isCancelled {
+                let index=Int(mixerStage())
+                if !studio.phase.isEmpty && (1...4).contains(index) {
+                    let stages=["","AI planning","Loading audio","Synthesizing","Decoding"]
+                    studio.message=stages[index]+" · "+studio.phase
+                }
+                try? await Task.sleep(for:.seconds(1))
+            }
+        }
         .onDisappear {stop()}
     }
 
@@ -93,7 +103,7 @@ struct TouchStudio: View {
             Text("X blends A and B. Y changes the blend over time. During playback the pad controls tone and width.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
-                key(studio.options.pro ? "Pro":"Standard","sparkles"){studio.options.pro.toggle()}
+                key(studio.options.pro ? "Pro":"Standard","sparkles"){studio.setPro(!studio.options.pro)}
                 key("Song","music.note"){studio.options.mode="text2music"}
                 if studio.source != nil {key("Remix","repeat"){studio.options.mode="cover-nofsq"}}
             }.disabled(studio.busy)
@@ -116,8 +126,10 @@ struct TouchStudio: View {
                 studio.loadGuide(url)
                 if bpm>0 {studio.bpm=bpm}
                 studio.style += " "+tag
-                panel=0
             }.disabled(studio.busy || processing)
+            if studio.options.mode=="cover-nofsq",studio.source != nil {
+                key("Produce from guide","sparkles"){panel=0}
+            }
         default:
             console
         }
@@ -218,7 +230,7 @@ struct TouchStudio: View {
             defer {processing=false}
             do {
                 let file=try await Task.detached { try BeatGuide.make(timing:timing,duration:seconds,source:url) }.value
-                studio.loadGuide(file);panel=0
+                studio.loadGuide(file);if studio.bpm==0 {studio.bpm=135};panel=0
             } catch {studio.message=error.localizedDescription}
         }
     }

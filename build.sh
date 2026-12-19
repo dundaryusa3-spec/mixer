@@ -14,9 +14,9 @@ if [ ! -d Source/Koda.xcodeproj ]; then
 fi
 python3 integrate.py
 if [ ! -s libMixer.a ]; then
- cmake -S . -B ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO -DGGML_METAL=ON -DGGML_BLAS=OFF -DGGML_ACCELERATE=ON
- cmake --build ios --config Release --target music -- -quiet CODE_SIGNING_ALLOWED=NO
- find ios -type f -path '*/Release-iphoneos/lib*.a' ! -path '*/Objects-normal/*' > libs.txt
+ cmake -S . -B engine-build -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO -DGGML_METAL=ON -DGGML_BLAS=OFF -DGGML_ACCELERATE=ON
+ cmake --build engine-build --config Release --target music -- -quiet CODE_SIGNING_ALLOWED=NO
+ find engine-build -type f -path '*/Release-iphoneos/lib*.a' ! -path '*/Objects-normal/*' > libs.txt
  cat libs.txt
  xcrun libtool -static -o libMixer.a -filelist libs.txt
 fi
@@ -32,7 +32,7 @@ xcodebuild -project Source/Koda.xcodeproj -scheme Koda -configuration Release -d
 mkdir -p Payload
 cp -R build/Build/Products/Release-iphoneos/Koda.app Payload/
 app=Payload/Koda.app
-cp models.json "$app/"
+cp models.json HTDemucs-LICENSE.txt "$app/"
 for file in iOS/*.metal; do if [ -f "$file" ]; then cp "$file" "$app/"; fi; done
 cp Source/LICENSE "$app/iKoda-LICENSE.txt"
 cp engine/LICENSE "$app/ACE-LICENSE.txt"

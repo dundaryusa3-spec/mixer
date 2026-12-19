@@ -14,7 +14,7 @@ kernel void pressureStep(texture2d<float, access::read> last [[texture(0)]],
                          constant Controls& c [[buffer(0)]], uint2 p [[thread_position_in_grid]]) {
     uint2 dims=uint2(next.get_width(),next.get_height());
     if(any(p>=dims)) return;
-    uint2 lo=max(p,uint2(1))-1, hi=min(p+1,dims-1);
+    uint2 lo=max(p,uint2(1u))-1u, hi=min(p+1u,dims-1u);
     float2 state=last.read(p).xy;
     float lap=last.read(uint2(lo.x,p.y)).x+last.read(uint2(hi.x,p.y)).x+
               last.read(uint2(p.x,lo.y)).x+last.read(uint2(p.x,hi.y)).x-4.f*state.x;
@@ -24,7 +24,7 @@ kernel void pressureStep(texture2d<float, access::read> last [[texture(0)]],
     float excitation=.14f*c.band.x*sin(c.band.w*16.f)+.05f*c.band.y*sin(c.band.w*23.f)
                      +.25f*c.screen.z*min(length(c.pad.zw),2.f);
     float force=excitation*exp(-dot(delta,delta)*1650.f);
-    float fade=min(min(uv.x,1-uv.x),min(uv.y,1-uv.y));
+    float fade=min(min(uv.x,1.f-uv.x),min(uv.y,1.f-uv.y));
     float speed=(state.y+dt*(lap*.39f+force-.0012f*state.x))*exp(-dt*(.038f+.36f*(1-smoothstep(0.f,.065f,fade))));
     next.write(float4(clamp(state.x+dt*speed,-2.f,2.f),speed,0,1),p);
 }
@@ -36,8 +36,8 @@ kernel void frequencyRow(device const float* pcm [[buffer(0)]], constant Control
     uint width=rows.get_width();
     if(i>=width) return;
     float ratio=min(20000.f,1024.f*c.history.z)/20.f;
-    int lo=clamp(int(20.f*pow(ratio,float(i)/width)/c.history.z),1,1024);
-    int hi=clamp(int(ceil(20.f*pow(ratio,float(i+1)/width)/c.history.z)),lo,1024);
+    int lo=clamp(int(20.f*pow(ratio,float(i)/float(width))/c.history.z),1,1024);
+    int hi=clamp(int(ceil(20.f*pow(ratio,float(i+1u)/float(width))/c.history.z)),lo,1024);
     float a=0;
     for(int k=lo;k<=hi;k++) a=max(a,pcm[k]);
     float db=20.f*log10(max(a,1.e-6f));
@@ -55,11 +55,11 @@ float boxSDF(float2 q,float2 b,float r) {
     return length(max(d,float2(0)))+min(max(d.x,d.y),0.f)-r;
 }
 
-fragment half4 liquid(Pixel in [[stage_in]],constant Controls& c [[buffer(0)]],
+fragment half4 liquid(Pixel inputPixel [[stage_in]],constant Controls& c [[buffer(0)]],
                       device const float* pcm [[buffer(1)]],
                       texture2d<float> field [[texture(0)]]) {
     constexpr sampler sam(coord::normalized,address::clamp_to_edge,filter::linear);
-    float2 uv=in.uv;
+    float2 uv=inputPixel.uv;
     float t=c.band.w*.44f;
     float2 d=1.f/float2(field.get_width(),field.get_height());
     float2 pressure=float2(field.sample(sam,uv+float2(d.x,0)).r-field.sample(sam,uv-float2(d.x,0)).r,
@@ -86,8 +86,8 @@ fragment half4 liquid(Pixel in [[stage_in]],constant Controls& c [[buffer(0)]],
         float2 gv=abs(fract(grid*float2(16,10)+.5f)-.5f);
         color+=float3(.32,.56,.63)*(1.f-smoothstep(0.f,.055f,length(gv)));
         float2 crossD=abs(uv-c.pad.xy);
-        float line=exp(-min(crossD.x,crossD.y)*850.f);
-        color+=float3(.13,.49,.58)*line;
+        float crosshair=exp(-min(crossD.x,crossD.y)*850.f);
+        color+=float3(.13,.49,.58)*crosshair;
     }
     float2 orb=(uv-c.pad.xy)*float2(c.screen.x/c.screen.y,1);
     float rad=length(orb),size=.035f+.005f*c.screen.z+.006f*c.band.x;
@@ -102,12 +102,12 @@ fragment half4 liquid(Pixel in [[stage_in]],constant Controls& c [[buffer(0)]],
     return half4(half3(color),1);
 }
 
-struct Mesh { float4 position [[position]]; float4 color; };
+struct Mesh { float4 position [[position]]; float4 color [[user(tint)]]; };
 vertex Mesh mountain(uint i [[vertex_id]],uint row [[instance_id]],
                      texture2d<float,access::read> tex [[texture(0)]],
                      constant Controls& c [[buffer(0)]]) {
     // Older rows retreat along Z. W division supplies perspective.
-    uint age=uint(c.history.y)-1-row;
+    uint age=uint(c.history.y)-1u-row;
     uint j=(uint(c.history.x)+tex.get_height()-age)%tex.get_height();
     float magnitude=tex.read(uint2(i,j)).x;
     float z=float(age)/float(tex.get_height());
@@ -120,7 +120,7 @@ vertex Mesh mountain(uint i [[vertex_id]],uint row [[instance_id]],
 }
 fragment half4 contour(Mesh p [[stage_in]]) {return half4(p.color);}
 
-struct Spark { float4 position [[position]]; float radius [[point_size]]; float4 color; };
+struct Spark { float4 position [[position]]; float radius [[point_size]]; float4 color [[user(tint)]]; };
 vertex Spark particle(uint id [[vertex_id]], device const float4* trail [[buffer(0)]],
                       constant Controls& c [[buffer(1)]]) {
     float4 a=trail[id/3];
@@ -132,7 +132,7 @@ vertex Spark particle(uint id [[vertex_id]], device const float4* trail [[buffer
     float3 hue=mix(float3(.18,.87,.96),float3(.96,.69,1),.5f+.5f*sin(phase));
     return {float4(2*uv.x-1,1-2*uv.y,0,1),1.f+10.f*k,float4(hue,k*k)};
 }
-fragment half4 glow(Spark p [[stage_in]],float2 uv [[point_coord]]) {
+fragment half4 glow(Mesh p [[stage_in]],float2 uv [[point_coord]]) {
     float2 q=uv-.5f;
     return half4(half3(p.color.xyz),half(p.color.w*exp(-dot(q,q)*21.f)));
 }

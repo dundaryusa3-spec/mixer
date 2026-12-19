@@ -14,7 +14,52 @@ void* operator new(std::size_t size) {
 }
 void operator delete(void*p) noexcept{std::free(p);}
 void operator delete(void*p,std::size_t) noexcept{std::free(p);}
+void* operator new(std::size_t size, std::align_val_t alignment) {
+    if(inRender)std::abort();
+    void *p=nullptr;
+    if(posix_memalign(&p,static_cast<std::size_t>(alignment),size?size:1)==0)return p;
+    throw std::bad_alloc();
+}
+void operator delete(void*p,std::align_val_t) noexcept{std::free(p);}
+void operator delete(void*p,std::size_t,std::align_val_t) noexcept{std::free(p);}
+
+static void testAlignedTracks(){
+    constexpr unsigned frames=384;
+    for(double hz:{44100.,48000.}){
+        auto d=sc_create(hz);assert(d);
+        d->gain=1;sc_gain(d,1);
+        std::array<float,frames*8> input{};
+        std::array<float,frames> left{},right{},expectedL{},expectedR{};
+        for(unsigned k=0;k<4;++k){
+            // Distinct gains expose swapped stems. Start with smoothing settled.
+            const float gain=(k+1)*.25f;
+            d->strips[k].g=gain;sc_channel(d,k,gain,0,0);
+            const float a=(1u<<k)/32.f,b=-(1<<(3-k))/32.f;
+            // Isolated impulses and four-way coincidences around block edges.
+            for(unsigned t:{7u+13*k,62u,63u,126u,127u,383u}){
+                input[8*t+2*k]=a;input[8*t+2*k+1]=b;
+                expectedL[t]+=a*gain;expectedR[t]+=b*gain;
+            }
+        }
+        assert(sc_tracks(d,input.data(),92)==92);
+        assert(sc_tracks(d,input.data()+8*92,frames-92)==frames-92);
+        unsigned offset=0;
+        for(unsigned n:{63u,64u,257u}){
+            inRender=true;
+            const auto got=d->render(left.data()+offset,right.data()+offset,n);
+            inRender=false;
+            assert(got==n);offset+=got;
+        }
+        assert(offset==frames&&sc_stats(d).missing==0);
+        for(unsigned t=0;t<frames;++t){
+            assert(left[t]==expectedL[t]&&right[t]==expectedR[t]);
+        }
+        sc_destroy(d);
+    }
+    puts("PASS sc_tracks four stereo stems, sample alignment, render new guard at 44.1/48 kHz");
+}
 int main(){
+    testAlignedTracks();
     sc::Ring<uint64_t,64> ring;
     constexpr uint64_t end=2000000;
     std::thread sender([&]{

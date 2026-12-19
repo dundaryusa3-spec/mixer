@@ -13,7 +13,7 @@ def cut(name,start,end):
         a=s.index(start)
         edit(name,s[a:s.index(end,a)],'')
 p='Koda.xcodeproj/project.pbxproj'
-if 'libMixer.a' not in (root/p).read_text():
+if 'libMixer.a' not in (root/p).read_text() and 'libStudio.a' not in (root/p).read_text():
     edit(p,'PRODUCT_BUNDLE_IDENTIFIER = ivors.Koda;\n\t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";','''PRODUCT_BUNDLE_IDENTIFIER = io.sosy.acestep;
                 SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/../Mixer.h";
                 OTHER_LDFLAGS = ("$(inherited)", "$(SRCROOT)/../libMixer.a", "-lc++", "-framework", "Metal", "-framework", "MetalKit", "-framework", "Accelerate", "-framework", "Foundation", "-framework", "AudioToolbox");

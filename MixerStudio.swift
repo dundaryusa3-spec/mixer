@@ -164,6 +164,16 @@ nonisolated enum Engine {
         source=nil;reference=nil;adapter=nil
         message = "Settings restored. Select any external audio or LoRA files again."
     }
+    func setPro(_ on:Bool) {
+        options.pro=on
+        options.model=options.stems ? "base":(on ? "sft":"turbo")
+        options.steps=on || options.stems ? 50:8
+        options.scale=on ? 5:1
+        options.temperature=on ? 0.72:0.85
+        options.solver=on ? "dpm3m":"euler"
+        format=on ? "wav24":"mp3"
+        planning=true
+    }
     func run(_ purpose:String = "generate") {
         guard !busy else { return }
         busy = true
@@ -465,13 +475,7 @@ struct MixerStudio:View {
             }
             if state.options.mode != "edit" {
                 Toggle("Pro",isOn:$s.options.pro).onChange(of:state.options.pro){_,on in
-                    state.options.model=state.options.stems ? "base":(on ? "sft":"turbo")
-                    state.options.steps=on || state.options.stems ? 50:8
-                    state.options.scale=on ? 5:1
-                    state.options.temperature=on ? 0.72:0.85
-                    state.options.solver=on ? "dpm3m":"euler"
-                    state.format=on ? "wav24":"mp3"
-                    state.planning=true
+                    state.setPro(on)
                 }
                 Picker("Model",selection:$s.options.model) {
                     if !state.options.stems {Text("Turbo").tag("turbo");Text("SFT").tag("sft")}
