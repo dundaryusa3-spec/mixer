@@ -2,11 +2,13 @@ name: Touch Studio IPA
 on:
   push:
     branches: [studio-core-part1]
+    paths-ignore: ["Tests/**", ".github/workflows/core.yml", "README.md"]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
+    if: "!contains(github.event.head_commit.message, '[check only]')"
     runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
