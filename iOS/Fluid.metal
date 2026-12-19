@@ -159,13 +159,15 @@ fragment half4 liquid(Pixel inputPixel [[stage_in]],constant Controls& c [[buffe
     float a=pcm[1025u+2u*idx],b=pcm[1026u+2u*idx];
     float dist=max(.727f-.026f*b-uv.y,uv.y-.727f+.026f*a);
     color+=rim*(1-smoothstep(.0004f,.002f,max(0.f,dist)))*(.2f+.6f*c.band.y);
+    // Premultiply the fluid layer so the static mist stays visible between highlights.
+    float magnitude=max(color.r,max(color.g,color.b));
+    float opacity=1.f-exp(-4.f*max(0.f,magnitude-.035f));
+    float3 ink=saturate(color);
     if(c.theme.z>1.5f) {
-        float magnitude=max(color.r,max(color.g,color.b));
         float3 hue=saturate(color/max(.001f,magnitude));
-        float density=1.f-exp(-1.4f*magnitude);
-        color=mix(float3(.98f,.985f,.99f),.14f+.70f*hue,saturate(density));
+        ink=.12f+.66f*hue;
     }
-    return half4(half3(saturate(color)),1);
+    return half4(half3(ink*opacity),half(opacity));
 }
 
 struct Mesh { float4 position [[position]]; float4 color [[user(tint)]]; };

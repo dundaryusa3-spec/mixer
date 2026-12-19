@@ -55,6 +55,7 @@ struct FluidPad: View {
         MetalPadSurface(source: device, links: PadLinks(x:$x,y:$y,z:$z,width:$width),
                         value:coordinates, rage:rage, appearance:appearance, playback:playback, rate:sampleRate, playerSource:playerSource, light:scheme == .light, rageMax:rageMax)
             .id(ObjectIdentifier(device))
+            .background { MixerMist() }
             .animation(.easeInOut(duration:0.95),value:rage)
             .animation(.easeInOut(duration:0.95),value:rageMax)
             .overlay(alignment: .top) {
@@ -373,8 +374,10 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
         framebufferOnly = true
         autoResizeDrawable = false
         preferredFramesPerSecond = 120
-        clearColor = MTLClearColorMake(0.015,0.02,0.05,1)
-        backgroundColor = UIColor(white:0.04,alpha:1)
+        clearColor = MTLClearColorMake(0,0,0,0)
+        backgroundColor = .clear
+        isOpaque = false
+        layer.isOpaque = false
         isAccessibilityElement = true
         isMultipleTouchEnabled = true
         addGestureRecognizer(padGesture)

@@ -367,7 +367,9 @@ if 'func releaseDecodedArtForRender()' not in (root/image).read_text():
 
     func clear() {''')
 
-# Use a flat, theme-aware surface on music tabs without changing navigation destinations.
+# Keep Radio and Search plain. Apply mist only to the Home and Library roots.
 for screen in ['HomeView().id(model.roster.activeID)', 'RadioView()', 'LibraryView()', 'SearchView()']:
     anchor='                        '+screen+'.routeDestinations()'
-    edit(phone,anchor,'                        '+screen+'.frame(maxWidth: .infinity, maxHeight: .infinity).background { MixerSurface() }.routeDestinations()')
+    surface='MixerMist().ignoresSafeArea()' if screen.startswith(('HomeView(', 'LibraryView(')) else 'MixerSurface()'
+    edit(phone,anchor,'                        '+screen+'.frame(maxWidth: .infinity, maxHeight: .infinity).background { '+surface+' }.routeDestinations()')
+
