@@ -28,7 +28,7 @@ struct LikedPicker: View {
         if scheme == .light {
             return rage ? Color(red: 0.78, green: 0.08, blue: 0.13) : Color(red: 0.01, green: 0.44, blue: 0.37)
         }
-        return rage ? Color(red: 1, green: 0.23, blue: 0.26) : .mint
+        return .white
     }
 
     private var songs: [Song] {

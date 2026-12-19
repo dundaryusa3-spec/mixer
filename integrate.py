@@ -100,6 +100,7 @@ if 'MixerPlainPlayer()' not in (root/now).read_text():
     edit(now,r'''        .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)''',r'''        #if os(iOS)
         .foregroundStyle(Color.primary)
+        .tint(Color.primary)
         #else
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
@@ -116,6 +117,16 @@ if 'MixerCoverLook(' not in (root/now).read_text():
             .modifier(MixerCoverLook(expanded: big && !showsMotionArt))
             #endif
 '''+cover)
+
+# Only the full-screen player should change the active heart to white in dark mode.
+if 'var neutralHeart:' not in (root/now).read_text():
+    edit(now,'    @State private var panel: Panel = .artwork',r"""    @State private var panel: Panel = .artwork
+    @Environment(\.colorScheme) private var mixerScheme""")
+    edit(now,'struct LikeButton: View {\n    let song: Song',"""struct LikeButton: View {
+    let song: Song
+    var neutralHeart: Bool = false""")
+    edit(now,'LikeButton(song: song)', 'LikeButton(song: song, neutralHeart: mixerScheme == .dark && !Platform.isMac)')
+    edit(now,'liked ? Color.pink : Color.primary','liked && !neutralHeart ? Color.pink : Color.primary')
 
 # Live player spectrum: reuse the existing AVPlayer processing tap.
 player='KodaCore/Sources/KodaCore/Playback/Player.swift'
