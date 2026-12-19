@@ -6,7 +6,7 @@
 #include <cmath>
 #include <filesystem>
 using namespace std;
-int renderSong(const char* folder,const char* json,const char* destination,bool thinking) try {
+extern "C" int renderSong(const char* folder,const char* json,const char* destination,bool thinking) try {
     AceRequest r;
     request_init(&r);
     if(!request_parse_json(&r,json)||r.caption.empty()||!isfinite(r.duration)||r.duration<1||r.duration>120||r.inference_steps<0||r.inference_steps>100||r.task_type!="text2music") return 1;

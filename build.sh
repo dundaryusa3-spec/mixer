@@ -9,20 +9,32 @@ function fetch_source(){
 }
 fetch_source ServeurpersoCom/acestep.cpp dea01b490beb0a58dfd6d4b8d37bfb8392236176 engine
 fetch_source ServeurpersoCom/ggml 9b044a1dabb929ba14444fab3fdff5ddebe067ee engine/ggml
-cmake -S . -B ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO -DGGML_METAL=ON -DGGML_BLAS=OFF -DGGML_ACCELERATE=ON
-cmake --build ios --config Release --target AcePhone -- -quiet CODE_SIGNING_ALLOWED=NO
-app=$(find ios -type d -name AcePhone.app -print -quit)
-test -f "$app/AcePhone"
+if [ ! -d Source/Koda.xcodeproj ]; then
+  fetch_source Ivorisnoob/iKoda 44fb8e1415c33fc9e8c1ced36e276ca88e406064 Source
+fi
+python3 integrate.py
+if [ ! -s libMixer.a ]; then
+ cmake -S . -B ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO -DGGML_METAL=ON -DGGML_BLAS=OFF -DGGML_ACCELERATE=ON
+ cmake --build ios --config Release --target music -- -quiet CODE_SIGNING_ALLOWED=NO
+ find ios -type f -path '*/Release-iphoneos/lib*.a' ! -path '*/Objects-normal/*' > libs.txt
+ cat libs.txt
+ xcrun libtool -static -o libMixer.a -filelist libs.txt
+fi
+lipo libMixer.a -verify_arch arm64
+xcodebuild -project Source/Koda.xcodeproj -scheme Koda -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build > build.log 2>&1 || { grep -E 'error:|undefined symbol|Undefined symbols|referenced from|ld: ' build.log |cut -c1-450 |head -70; tail -10 build.log; exit 1; }
 mkdir -p Payload
-cp -R "$app" Payload/
-cp -R koda Payload/AcePhone.app/site
-cp models.json Payload/AcePhone.app/
-plutil -lint Payload/AcePhone.app/Info.plist
-lipo Payload/AcePhone.app/AcePhone -verify_arch arm64
-zip -qr Mixer.ipa Payload
-unzip -tq Mixer.ipa
-test -s Payload/AcePhone.app/site/ui.js
-test -s Payload/AcePhone.app/site/index.html
-test -s Payload/AcePhone.app/models.json
-file Payload/AcePhone.app/AcePhone
-shasum -a 256 Mixer.ipa
+cp -R build/Build/Products/Release-iphoneos/Koda.app Payload/
+app=Payload/Koda.app
+cp models.json "$app/"
+cp Source/LICENSE "$app/iKoda-LICENSE.txt"
+cp engine/LICENSE "$app/ACE-LICENSE.txt"
+cp engine/ggml/LICENSE "$app/GGML-LICENSE.txt"
+plutil -lint "$app/Info.plist"
+lipo "$app/Koda" -verify_arch arm64
+codesign --force --sign - "$app/PlugIns/KodaShare.appex"
+codesign --force --sign - --entitlements Source/Koda-iOS.entitlements "$app/PlugIns/KodaWidgets.appex"
+codesign --force --sign - --entitlements Source/Koda-iOS.entitlements "$app"
+codesign --verify --deep --strict "$app"
+zip -qry Mixer-iKoda.ipa Payload
+unzip -tq Mixer-iKoda.ipa
+shasum -a 256 Mixer-iKoda.ipa
