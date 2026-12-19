@@ -1,0 +1,19 @@
+name: Studio Core Part 1
+on:
+  push:
+    branches: [studio-core-part1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test kernel and Accelerate
+        run: |
+          clang++ -std=c++20 -O2 Kernel/Kernel.cpp Analysis/Spectrum.cpp Tests/kernel.cpp -framework Accelerate -framework AudioToolbox -o "$RUNNER_TEMP/test"
+          "$RUNNER_TEMP/test"
