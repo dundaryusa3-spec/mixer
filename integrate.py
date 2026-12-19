@@ -373,3 +373,24 @@ for screen in ['HomeView().id(model.roster.activeID)', 'RadioView()', 'LibraryVi
     surface='MixerMist().ignoresSafeArea()' if screen.startswith(('HomeView(', 'LibraryView(')) else 'MixerSurface()'
     edit(phone,anchor,'                        '+screen+'.frame(maxWidth: .infinity, maxHeight: .infinity).background { '+surface+' }.routeDestinations()')
 
+# Clear a stale cover when playback moves to a track without usable artwork.
+paletteFile='Koda/Images/Palette.swift'
+edit(paletteFile, '        guard let url = artwork?.url(pixels: 200), url != loadedFor else { return }', '''        guard !Task.isCancelled else { return }
+        guard let url = artwork?.url(pixels: 200) else {
+            loadedFor = nil
+            palette = .fallback
+            return
+        }
+        guard url != loadedFor else { return }''')
+edit(paletteFile, '''        loadedFor = url
+        guard let image = await ImagePipeline.shared.image(url, pixels: 200) else { return }
+        let next = PaletteExtractor.palette(for: image)
+        guard loadedFor == url else { return }''', '''        let result = await ImagePipeline.shared.image(url, pixels: 200)
+        guard !Task.isCancelled else { return }
+        guard let image = result else {
+            loadedFor = nil
+            palette = .fallback
+            return
+        }
+        loadedFor = url
+        let next = PaletteExtractor.palette(for: image)''')

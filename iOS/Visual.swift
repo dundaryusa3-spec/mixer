@@ -55,7 +55,7 @@ struct FluidPad: View {
         MetalPadSurface(source: device, links: PadLinks(x:$x,y:$y,z:$z,width:$width),
                         value:coordinates, rage:rage, appearance:appearance, playback:playback, rate:sampleRate, playerSource:playerSource, light:scheme == .light, rageMax:rageMax)
             .id(ObjectIdentifier(device))
-            .background { MixerMist() }
+            .background { MixerMist(warmth: Double(unitValue(x))) }
             .animation(.easeInOut(duration:0.95),value:rage)
             .animation(.easeInOut(duration:0.95),value:rageMax)
             .overlay(alignment: .top) {
