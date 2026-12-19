@@ -1,4 +1,5 @@
 #include "Mixer.h"
+#include "MorphCurve.hpp"
 #include "pipeline-lm.h"
 #include "pipeline-synth.h"
 #include "pipeline-synth-impl.h"
@@ -69,16 +70,31 @@ extern "C" int renderSong(const char* folder,const char* json,const char* destin
     stage=3;
     unique_ptr<AceSynthJob,decltype(&ace_synth_job_free)> job(ace_synth_job_run_dit(model.get(),&r,src.samples.get(),src.length,nullptr,0,ref.samples.get(),ref.length,nullptr,0,1,cancelled,nullptr),ace_synth_job_free);
     if(!job)return 5;
-    if(r.task_type=="text2music"){
+    studio::Curve curve;
+    if(r.task_type=="text2music" || r.task_type=="cover" || r.task_type=="cover-nofsq"){
         unique_ptr<yyjson_doc,decltype(&yyjson_doc_free)> doc(yyjson_read(json,strlen(json),0),yyjson_doc_free);
+        if(!doc)return 1;
         auto root=yyjson_doc_get_root(doc.get());
+        auto value=[root](const char* name,double fallback){
+            auto node=yyjson_obj_get(root,name);
+            return yyjson_is_num(node)?clamp(yyjson_get_num(node),0.,1.):fallback;
+        };
+        curve.base={value("morphX",.5),value("morphY",.5),value("morphZ",0.),value("morphWidth",.5)};
+        curve.span=clamp(yyjson_get_num(yyjson_obj_get(root,"motionSeconds")),0.,300.);
+        auto keys=yyjson_obj_get(root,"motionKeys");
+        if(yyjson_arr_size(keys)>301)return 1;
+        size_t index,count;yyjson_val *entry;
+        yyjson_arr_foreach(keys,index,count,entry){
+            if(!yyjson_is_uint(entry)||yyjson_get_uint(entry)>UINT32_MAX)return 1;
+            const auto bits=uint32_t(yyjson_get_uint(entry));
+            auto part=[bits](unsigned shift){return double((bits>>shift)&255)/255.;};
+            curve.keys.push_back({part(24),part(16),part(8),part(0)});
+        }
         auto b=yyjson_get_str(yyjson_obj_get(root,"morphCaption"));
         if(b&&*b){
-            const double x=clamp(yyjson_get_num(yyjson_obj_get(root,"morphX")),0.,1.);
-            const double y=clamp(yyjson_get_num(yyjson_obj_get(root,"morphY")),0.,1.);
             AceRequest alt=r;alt.caption=b;
             auto second=unique_ptr<AceSynthJob,decltype(&ace_synth_job_free)>(
-                ace_synth_job_run_dit(model.get(),&alt,nullptr,0,nullptr,0,ref.samples.get(),ref.length,nullptr,0,1,cancelled,nullptr),ace_synth_job_free);
+                ace_synth_job_run_dit(model.get(),&alt,src.samples.get(),src.length,nullptr,0,ref.samples.get(),ref.length,nullptr,0,1,cancelled,nullptr),ace_synth_job_free);
             if(!second||stopFlag)return 11;
             auto &a=job->state;auto &other=second->state;
             if(a.T!=other.T||a.Oc!=other.Oc||a.output.size()!=other.output.size()||
@@ -87,7 +103,7 @@ extern "C" int renderSong(const char* folder,const char* json,const char* destin
             // Y bends the per-frame trajectory around X, keeping endpoints exact.
             for(int t=0;t<a.T;t++){
                 double u=double(t)/max(1,a.T-1);
-                double w=x+min(x,1.-x)*(2*y-1)*(2*u-1);
+                double w=curve.at(double(t)/25.).mix(u);
                 for(int c=0;c<a.Oc;c++){
                     auto i=size_t(t)*a.Oc+c;
                     a.output[i]+=float(w)*(other.output[i]-a.output[i]);
@@ -99,8 +115,11 @@ extern "C" int renderSong(const char* folder,const char* json,const char* destin
     AceAudio audio{};
     bool mp3=false;WavFormat fmt=WAV_S16;
     if(!audio_parse_format(r.output_format.c_str(),mp3,fmt))return 6;
-    bool ok=ace_synth_job_run_vae(model.get(),job.get(),&audio,cancelled,nullptr)==0 && audio.samples &&
-        audio_write(destination,audio.samples,audio.n_samples,48000,r.mp3_bitrate,fmt);
+    bool ok=ace_synth_job_run_vae(model.get(),job.get(),&audio,cancelled,nullptr)==0 && audio.samples;
+    if(ok&&!stopFlag){
+        curve.space(audio.samples,audio.n_samples);
+        ok=audio_write(destination,audio.samples,audio.n_samples,48000,r.mp3_bitrate,fmt);
+    } else ok=false;
     ace_audio_free(&audio);
     return ok?0:6;
 } catch(...){return 7;}

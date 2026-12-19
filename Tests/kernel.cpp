@@ -22,6 +22,14 @@ void* operator new(std::size_t size, std::align_val_t alignment) {
 }
 void operator delete(void*p,std::align_val_t) noexcept{std::free(p);}
 void operator delete(void*p,std::size_t,std::align_val_t) noexcept{std::free(p);}
+void* operator new(std::size_t size,const std::nothrow_t&) noexcept{
+    try{return ::operator new(size);}catch(...){return nullptr;}
+}
+void* operator new(std::size_t size,std::align_val_t alignment,const std::nothrow_t&) noexcept{
+    try{return ::operator new(size,alignment);}catch(...){return nullptr;}
+}
+void operator delete(void*p,const std::nothrow_t&) noexcept{std::free(p);}
+void operator delete(void*p,std::align_val_t,const std::nothrow_t&) noexcept{std::free(p);}
 
 static void testAlignedTracks(){
     constexpr unsigned frames=384;
@@ -58,8 +66,90 @@ static void testAlignedTracks(){
     }
     puts("PASS sc_tracks four stereo stems, sample alignment, render new guard at 44.1/48 kHz");
 }
+static void testMorph(){
+    auto d=sc_create(48000);assert(d);
+    d->gain=1;sc_gain(d,1);
+    float input[1024]{},out[1024]{};
+    for(int i=0;i<512;++i){
+        input[2*i]=.25f;input[2*i+1]=-.125f;
+    }
+    auto block=[&](){
+        assert(sc_push(d,input,512)==512);
+        inRender=true;
+        const auto got=sc_offline(d,out,512);
+        inRender=false;
+        assert(got==512);
+        for(float s:out)assert(std::isfinite(s)&&std::abs(s)<=1);
+    };
+    block();
+    assert(out[0]==.25f&&out[1]==-.125f);
+    sc_morph(d,.5f,.5f,-1,-1);
+    block();
+    assert(out[0]<.25f&&out[0]>.24f);
+    for(int i=0;i<4;++i)block();
+    assert(out[1022]==.0625f&&out[1023]==.0625f);
+    sc_morph(d,.5f,.5f,0,2);
+    sc_morph(d,0,0,NAN,0);
+    for(int i=0;i<5;++i)block();
+    assert(out[1022]==.4375f&&out[1023]==-.3125f);
+    sc_color(d,.5f,.5f);
+    for(int i=0;i<5;++i)block();
+    assert(out[1022]==.25f&&out[1023]==-.125f);
+    sc_morph(d,.5f,.5f,1,.5f);
+    block();
+    assert(out[0]>.25f&&out[0]<.26f);
+    assert(out[1022]>.30f&&out[1023]<-.15f);
+    std::fill_n(input,1024,0.f);
+    for(int i=0;i<15;++i)block();
+    assert(std::abs(out[1022])<1.e-6f);
+    block();
+    assert(out[1022]<-.005f&&out[1023]>.01f);
+    sc_morph(d,1,1,1,1);
+    for(int i=0;i<512;++i){input[2*i]=2.f;input[2*i+1]=-2.f;}
+    block();
+    assert(sc_stats(d).tapDrops==0&&d->analysis.approximate()==0);
+    sc_destroy(d);
+    puts("PASS morph smoothing, width, drive, low-end, cross-delay, bounded output");
+}
+
+static void testOffline(){
+    for(double hz:{44100.,48000.}){
+        auto live=sc_create(hz),bounce=sc_create(hz);assert(live&&bounce);
+        float input[512*8]{},l[512]{},r[512]{},out[1024]{};
+        out[0]=7;
+        assert(!sc_offline(nullptr,out,512)&&!sc_offline(bounce,nullptr,1));
+        assert(!sc_offline(bounce,out,513)&&!sc_offline(bounce,out,0));
+        assert(out[0]==7&&!sc_stats(bounce).rendered);
+        for(unsigned n=0;n<54;++n){
+            const unsigned count=n%2?257:512;
+            const unsigned pushed=n==53?19:count;
+            for(unsigned i=0;i<8*pushed;++i)
+                input[i]=.08f*std::sin(.001f*(n*4096+i));
+            for(auto d:{live,bounce}){
+                if(n==0)sc_channel(d,2,.6f,.2f,.4f);
+                if(n<3&&d==live)sc_color(d,.7f,.3f);
+                else if(n<3)sc_morph(d,.7f,.3f,0,.5f);
+                else sc_morph(d,.3f,.8f,float(n%9)/8,float(n%11)/10);
+                assert(sc_tracks(d,input,pushed)==pushed);
+            }
+            inRender=true;
+            auto a=live->render(l,r,count);
+            auto b=sc_offline(bounce,out,count);
+            inRender=false;
+            assert(a==pushed&&b==pushed);
+            for(unsigned i=0;i<count;++i)
+                assert(l[i]==out[2*i]&&r[i]==out[2*i+1]);
+        }
+        assert(sc_stats(live).tapDrops>0&&!sc_stats(bounce).tapDrops);
+        assert(sc_stats(bounce).missing==257-19&&sc_stats(bounce).underruns==1);
+        sc_destroy(live);sc_destroy(bounce);
+    }
+    puts("PASS exact live/offline parity, invalid arguments, tap bypass, underrun fade");
+}
 int main(){
     testAlignedTracks();
+    testMorph();
+    testOffline();
     sc::Ring<uint64_t,64> ring;
     constexpr uint64_t end=2000000;
     std::thread sender([&]{

@@ -25,7 +25,7 @@ jobs:
         id: engine
         with:
           path: libMixer.a
-          key: studio-ace-v2-${{ hashFiles('CMakeLists.txt', 'Generate.cpp') }}
+          key: studio-ace-v2-${{ hashFiles('CMakeLists.txt', 'Generate.cpp', 'MorphCurve.hpp') }}
       - run: bash build.sh engine
       - uses: actions/cache/save@v4
         if: steps.engine.outputs.cache-hit != 'true'

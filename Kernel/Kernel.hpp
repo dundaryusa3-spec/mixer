@@ -51,9 +51,9 @@ struct SCDevice final {
         std::atomic<float> level{1},pan{0},send{0};
         float g=1,b=0,w=0;
     } strips[4];
-    std::atomic<float> x{0.5f},y{0.5f};
-    float tone=0.5f,wet=0.5f;
-    sc::Stereo low{};
+    std::atomic<float> x{0.5f},y{0.5f},z{0},width{0.5f};
+    float tone=0.5f,wet=0.5f,intensity=0,spread=0.5f;
+    sc::Stereo low{},bass{};
     sc::Stereo delay[8192]{};
     unsigned cursor=0;
     sc::Ring<sc::Tap,16384> analysis;
@@ -61,8 +61,10 @@ struct SCDevice final {
     alignas(128) std::atomic<uint64_t> rendered{0}, missing{0}, underruns{0}, drops{0}, invalid{0}, maxTicks{0};
     std::atomic<float> peak{0};
     alignas(128) float gain=0;
-    float smooth;
+    const float smooth,bassRate;
     sc::Stereo last{};
-    explicit SCDevice(double hz) noexcept : smooth(float(-std::expm1(-1.0/(hz*0.003)))) {}
-    uint32_t render(float* l,float* r,uint32_t count) noexcept;
+    explicit SCDevice(double hz) noexcept :
+        smooth(float(-std::expm1(-1.0/(hz*0.003)))),
+        bassRate(float(-std::expm1(-6.283185307179586*140.0/hz))) {}
+    uint32_t render(float* l,float* r,uint32_t count,bool capture=true) noexcept;
 };

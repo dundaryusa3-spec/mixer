@@ -2,37 +2,69 @@
 import Foundation
 import SwiftUI
 import UIKit
+#if canImport(UIKit.UIGestureRecognizerSubclass)
+import UIKit.UIGestureRecognizerSubclass
+#endif
 import QuartzCore
 import CoreHaptics
 @preconcurrency import Metal
 import MetalKit
 
-// x grows left-to-right; y grows upwards. No UI work runs in the audio callback.
+private func unitValue(_ value: Double) -> Float {
+    value.isFinite ? Float(max(0, min(1, value))) : 0.5
+}
+
+// x grows right, y grows up. Z is the most recent drag intensity.
 struct FluidPad: View {
     let device: StudioDevice
     @Binding var x: Double
     @Binding var y: Double
-    var sampleRate: Double
-    init(device: StudioDevice, x: Binding<Double>, y: Binding<Double>, sampleRate: Double = 48_000) {
+    @Binding var z: Double
+    @Binding var width: Double
+    let rage, appearance, playback: Bool
+    let sampleRate: Double
+    init(device: StudioDevice, x: Binding<Double>, y: Binding<Double>,
+         z: Binding<Double> = .constant(0.5), width: Binding<Double> = .constant(0.5),
+         rage: Bool = false, appearance: Bool = false, playback: Bool = false,
+         sampleRate: Double = 48_000) {
         self.device = device
         _x = x
         _y = y
+        _z = z
+        _width = width
+        self.rage = rage
+        self.appearance = appearance
+        self.playback = playback
         self.sampleRate = sampleRate
     }
 
+    private var coordinates: SIMD4<Float> {
+        SIMD4(unitValue(x),unitValue(y),unitValue(z),unitValue(width))
+    }
+    private var readout: String {
+        String(format: "X %02d  Y %02d  Z %02d  W %02d",
+               Int((unitValue(x)*100).rounded()), Int((unitValue(y)*100).rounded()),
+               Int((unitValue(z)*100).rounded()), Int((unitValue(width)*100).rounded()))
+    }
+
     var body: some View {
-        MetalPadSurface(source: device, x: $x, y: $y, rate: sampleRate)
+        MetalPadSurface(source: device, links: PadLinks(x:$x,y:$y,z:$z,width:$width),
+                        value:coordinates, rage:rage, appearance:appearance, playback:playback, rate:sampleRate)
             .id(ObjectIdentifier(device))
             .overlay(alignment: .top) {
-                HStack {
-                    Text("MORPH").tracking(2.3)
-                    Spacer()
-                    Text(String(format: "X %02d   Y %02d", Int(x*100), Int(y*100)))
+                HStack(spacing:7) {
+                    Image(systemName:playback ? "play.fill" : (rage ? "flame.fill" : "waveform"))
+                        .foregroundStyle(rage ? Color(red:1,green:0.26,blue:0.19) : .white)
+                    Text(rage ? "RAGE" : "MORPH").tracking(1.8)
+                    Spacer(minLength:4)
+                    Text(verbatim:readout)
                 }
-                .font(.system(size: 11,weight: .semibold,design: .monospaced))
-                .padding(.horizontal,20).padding(.top,12)
-                .foregroundStyle(.white.opacity(0.87))
+                .font(.system(size:11,weight:.semibold,design:.monospaced))
+                .lineLimit(1).minimumScaleFactor(0.72)
+                .padding(.horizontal,18).padding(.top,12)
+                .foregroundStyle(.white.opacity(0.92))
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
             .overlay(alignment: .bottom) {
                 HStack {
@@ -42,18 +74,30 @@ struct FluidPad: View {
                     }
                 }
                 .font(.system(size: 9,weight:.medium,design:.monospaced))
-                .foregroundStyle(.white.opacity(0.58))
+                .foregroundStyle(.white.opacity(0.66))
                 .padding(.horizontal,16).padding(.bottom,5)
                 .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
             .clipShape(RoundedRectangle(cornerRadius: 28,style:.continuous))
     }
 }
 
+private struct PadLinks {
+    let x,y,z,width: Binding<Double>
+    func publish(_ value: SIMD4<Float>) {
+        if abs(x.wrappedValue-Double(value.x)) > 0.000001 { x.wrappedValue = Double(value.x) }
+        if abs(y.wrappedValue-Double(value.y)) > 0.000001 { y.wrappedValue = Double(value.y) }
+        if abs(z.wrappedValue-Double(value.z)) > 0.000001 { z.wrappedValue = Double(value.z) }
+        if abs(width.wrappedValue-Double(value.w)) > 0.000001 { width.wrappedValue = Double(value.w) }
+    }
+}
+
 private struct MetalPadSurface: UIViewRepresentable {
     let source: StudioDevice
-    @Binding var x: Double
-    @Binding var y: Double
+    let links: PadLinks
+    let value: SIMD4<Float>
+    let rage,appearance,playback: Bool
     let rate: Double
     func makeUIView(context: Context) -> FluidDisplay {
         let display = FluidDisplay(frame:.zero,device:MTLCreateSystemDefaultDevice())
@@ -61,12 +105,7 @@ private struct MetalPadSurface: UIViewRepresentable {
         return display
     }
     func updateUIView(_ view: FluidDisplay,context: Context) {
-        let xBinding = $x, yBinding = $y
-        view.change = { sample in
-            xBinding.wrappedValue = Double(sample.x)
-            yBinding.wrappedValue = Double(sample.y)
-        }
-        view.updateExternal(Float(x),Float(y))
+        view.updateExternal(links,value:value,rage:rage,appearance:appearance,playback:playback)
     }
     static func dismantleUIView(_ view: FluidDisplay, coordinator: ()) { view.shutdown() }
 }
@@ -219,8 +258,77 @@ private final class MagneticFeedback {
     func stop(){engine?.stop(completionHandler:nil); engine = nil}
 }
 
+// Claim the playing surface before the containing scroll view begins a pan.
+// Finger identity stays fixed even if UIKit delivers the touch set in another order.
+private final class PadGesture: UIGestureRecognizer {
+    private var first: UITouch?
+    private var second: UITouch?
+    private var surface: FluidDisplay? { view as? FluidDisplay }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let surface else { state = .failed; return }
+        let initial = first == nil
+        for finger in touches {
+            if first == nil {
+                let y = finger.location(in:surface).y / max(surface.bounds.height,1)
+                guard y >= 0.085, y <= 0.70 else { state = .failed; return }
+                first = finger
+            } else if second == nil {
+                second = finger
+            } else {
+                ignore(finger,for:event)
+            }
+        }
+        guard let first else { return }
+        state = initial ? .began : .changed
+        surface.anchor(first,second,initial:initial)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let first else { return }
+        state = .changed
+        surface?.move(first,second,now:event.timestamp)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let second, touches.contains(second) { self.second = nil }
+        if let first, touches.contains(first) { self.first = second; second = nil }
+        if let first {
+            surface?.anchor(first,second,initial:false)
+            state = .changed
+        } else {
+            surface?.lift()
+            state = .ended
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        surface?.lift()
+        state = .cancelled
+    }
+    override func reset() {
+        super.reset()
+        first = nil
+        second = nil
+        surface?.lift()
+    }
+}
+
+private struct FluidUniforms {
+    var band,pad,history,screen,morph,theme: SIMD4<Float>
+}
+
 private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
-    var change: ((SIMD2<Float>)->Void)?
+    private var links: PadLinks?
+    private let padGesture = PadGesture(target:nil,action:nil)
+    private var rage = false, appearance = false, playback = false
+    private var intensity: Float = 0.5
+    private var stereo: Float = 0.5
+    private var relativeOffset = SIMD2<Float>.zero
+    private var pinchOrigin: Float = 0
+    private var pinchWidth: Float = 0.5
+    private var pinchCell: Int = 0
+    private var firstUpdate = true
     private var reader: FFTReader?
     private var gpu: FluidGPU?
     private var pipelineTask: Task<Void,Never>?
@@ -251,13 +359,19 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
         clearColor = MTLClearColorMake(0.015,0.02,0.05,1)
         backgroundColor = UIColor(white:0.04,alpha:1)
         isAccessibilityElement = true
+        isMultipleTouchEnabled = true
+        addGestureRecognizer(padGesture)
         accessibilityLabel = "Morph pad"
         accessibilityTraits = .adjustable
         accessibilityCustomActions = [
             UIAccessibilityCustomAction(name:"Raise Y",target:self,selector:#selector(raiseY)),
-            UIAccessibilityCustomAction(name:"Lower Y",target:self,selector:#selector(lowerY))
+            UIAccessibilityCustomAction(name:"Lower Y",target:self,selector:#selector(lowerY)),
+            UIAccessibilityCustomAction(name:"Raise Z",target:self,selector:#selector(raiseZ)),
+            UIAccessibilityCustomAction(name:"Lower Z",target:self,selector:#selector(lowerZ)),
+            UIAccessibilityCustomAction(name:"Wider",target:self,selector:#selector(wider)),
+            UIAccessibilityCustomAction(name:"Narrower",target:self,selector:#selector(narrower))
         ]
-        binHz = Float(rate/2048)
+        binHz = rate.isFinite && (8_000...384_000).contains(rate) ? Float(rate/2048) : 48_000/2048
         guard let device,let analyzer = FFTReader(source) else {fail("Metal or spectrum analyzer unavailable");return}
         reader = analyzer
         delegate = self
@@ -289,50 +403,119 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
         pipelineTask?.cancel()
         reader?.stop()
         reader=nil
-        change=nil
+        links=nil
+        padGesture.isEnabled = false
         delegate=nil
         haptics.stop()
     }
-    func updateExternal(_ x:Float,_ y:Float){
-        if !active {target=SIMD2<Float>(max(0,min(x,1)),max(0,min(y,1)))}
-        accessibilityValue=String(format:"X %.0f percent, Y %.0f percent",x*100,y*100)
+    func updateExternal(_ links:PadLinks,value:SIMD4<Float>,rage:Bool,appearance:Bool,playback:Bool) {
+        self.links = links
+        self.rage = rage
+        self.appearance = appearance
+        if playback != self.playback {
+            self.playback = playback
+            padGesture.isEnabled = !playback
+            lift()
+            accessibilityTraits = playback ? .updatesFrequently : .adjustable
+        }
+        guard !active else { return }
+        target = SIMD2(value.x,value.y)
+        intensity = value.z
+        stereo = value.w
+        if firstUpdate || playback { orbCenter = target; velocity = .zero }
+        firstUpdate = false
     }
-    private func shift(_ dx:Float,_ dy:Float) {
-        updateExternal(target.x+dx,target.y+dy)
-        change?(target)
+
+    override var accessibilityValue:String? {
+        get {
+            String(format:"X %.0f percent, Y %.0f percent, Z %.0f percent, width %.0f percent",
+                   target.x*100,target.y*100,intensity*100,stereo*100)
+        }
+        set { super.accessibilityValue = newValue }
     }
-    override func accessibilityIncrement(){ shift(0.05,0) }
-    override func accessibilityDecrement(){ shift(-0.05,0) }
-    @objc private func raiseY()->Bool {shift(0,0.05);return true}
-    @objc private func lowerY()->Bool {shift(0,-0.05);return true}
-    private func touch(_ input:UITouch,first:Bool){
-        let loc=input.location(in:self)
-        let x=Float(loc.x/max(1,bounds.width)),y=Float(loc.y/max(1,bounds.height))
-        let position=SIMD2<Float>(max(0,min(1,(x-0.08)/0.84)),max(0,min(1,(0.64-y)/0.50)))
-        let now=input.timestamp
-        let delta=position-previousTouch
-        moveSpeed=first ? 0 : min(6,sqrt(delta.x*delta.x+delta.y*delta.y)/Float(max(0.002,now-previousTime)))
-        previousTime=now
-        previousTouch=position
-        // Soft detents. Slow drags gravitate towards eighths, fast drags pass freely.
-        let detent=SIMD2<Float>((position.x*8).rounded()/8,(position.y*8).rounded()/8)
-        let diff=detent-position
-        let pull=0.82/(1+moveSpeed*3)
-        target=position+SIMD2<Float>(diff.x*exp(-diff.x*diff.x*1600),diff.y*exp(-diff.y*diff.y*1600))*pull
-        haptics.crossing(position,speed:moveSpeed,time:now)
-        change?(target)
+
+    private func publish() {
+        guard !playback else { return }
+        links?.publish(SIMD4(target.x,target.y,intensity,stereo))
     }
-    override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent?){
-        if let t=touches.first {active=true;haptics.start();touch(t,first:true)}
+    @discardableResult private func shift(_ axis:Int,_ by:Float)->Bool {
+        guard !playback, !active else { return false }
+        var value = SIMD4(target.x,target.y,intensity,stereo)
+        value[axis] = max(0,min(1,value[axis]+by))
+        target = SIMD2(value.x,value.y)
+        intensity = value.z
+        stereo = value.w
+        publish()
+        return true
     }
-    override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent?){
-        if let t=touches.first {touch(t,first:false)}
+    override func accessibilityIncrement(){ shift(0,0.05) }
+    override func accessibilityDecrement(){ shift(0,-0.05) }
+    @objc private func raiseY()->Bool { shift(1,0.05) }
+    @objc private func lowerY()->Bool { shift(1,-0.05) }
+    @objc private func raiseZ()->Bool { shift(2,0.05) }
+    @objc private func lowerZ()->Bool { shift(2,-0.05) }
+    @objc private func wider()->Bool { shift(3,0.05) }
+    @objc private func narrower()->Bool { shift(3,-0.05) }
+
+    private func measure(_ first:UITouch,_ second:UITouch?) -> (point:SIMD2<Float>,span:Float) {
+        let a = first.location(in:self), b = second?.location(in:self) ?? a
+        let width = max(1,bounds.width), height = max(1,bounds.height)
+        let x = Float((a.x+b.x)/(2*width)), y = Float((a.y+b.y)/(2*height))
+        let point = SIMD2<Float>((x-0.08)/0.84,(0.64-y)/0.50)
+        let span = Float(hypot(a.x-b.x,a.y-b.y)/(min(width,height)*0.65))
+        return (point,span)
     }
-    override func touchesEnded(_ touches:Set<UITouch>,with event:UIEvent?){
-        if let t=touches.first {touch(t,first:false)}
-        active=false
+    func anchor(_ first:UITouch,_ second:UITouch?,initial:Bool) {
+        guard !playback else { return }
+        let sample = measure(first,second)
+        active = true
+        if initial { haptics.start() }
+        // Rebase on each change of finger count to avoid centroid jumps.
+        relativeOffset = initial && second == nil ? .zero : target-sample.point
+        previousTouch = sample.point
+        previousTime = max(first.timestamp,second?.timestamp ?? 0)
+        pinchOrigin = sample.span
+        pinchWidth = stereo
+        pinchCell = Int((stereo*8).rounded())
+        moveSpeed = 0
+        if initial && second == nil { move(first,nil,now:first.timestamp) }
     }
-    override func touchesCancelled(_ touches:Set<UITouch>,with event:UIEvent?){active=false}
+    func move(_ first:UITouch,_ second:UITouch?,now:TimeInterval) {
+        guard active, !playback else { return }
+        let sample = measure(first,second)
+        let location = sample.point+relativeOffset
+        let position = SIMD2<Float>(max(0,min(1,location.x)),max(0,min(1,location.y)))
+        let delta = sample.point-previousTouch
+        let elapsed = Float(max(0.002,now-previousTime))
+        let distance = sqrt(delta.x*delta.x+delta.y*delta.y)
+        if distance > 0.0001 {
+            moveSpeed = min(6,distance/elapsed)
+            let blend = 1-exp(-elapsed/(moveSpeed > intensity*3 ? 0.019 : 0.058))
+            intensity += (min(1,moveSpeed/3)-intensity)*blend
+        }
+        previousTime = now
+        previousTouch = sample.point
+        if second != nil {
+            stereo = min(1,max(0,pinchWidth+sample.span-pinchOrigin))
+            let cell = Int((stereo*8).rounded())
+            if cell != pinchCell {
+                haptics.crossing(SIMD2<Float>(stereo,-1),speed:moveSpeed,time:now)
+                pinchCell = cell
+            }
+            target = position
+        } else {
+            let detent = SIMD2<Float>((position.x*8).rounded()/8,(position.y*8).rounded()/8)
+            let diff = detent-position
+            let pull = 0.82/(1+moveSpeed*3)
+            target = position+SIMD2<Float>(diff.x*exp(-diff.x*diff.x*1600),diff.y*exp(-diff.y*diff.y*1600))*pull
+            haptics.crossing(position,speed:moveSpeed,time:now)
+        }
+        publish()
+    }
+    func lift() {
+        active = false
+        moveSpeed = 0
+    }
     func mtkView(_ view:MTKView,drawableSizeWillChange size:CGSize){}
     private func band(_ ptr:UnsafePointer<Float>,_ low:Float,_ high:Float)->Float{
         let first=max(1,min(1024,Int(ceil(low/binHz))))
@@ -363,8 +546,8 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
             orbCenter+=velocity*h
         }
         if reduced {orbCenter=target;velocity = .zero}
-        if active && !reduced {
-            trail[trailHead]=SIMD4<Float>(cursor.x,cursor.y,age,min(1,moveSpeed/3))
+        if (active || playback) && !reduced {
+            trail[trailHead]=SIMD4<Float>(cursor.x,cursor.y,age,intensity)
             trailHead=(trailHead+1)%trail.count
         }
         let data=gpu.slots[slot]
@@ -383,22 +566,23 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
             let tau:Float = bands[i]>energy[i] ? 0.015:0.19
             energy[i]+=(bands[i]-energy[i])*(1-exp(-dt/tau))
         }
-        let params:[SIMD4<Float>]=[
-            SIMD4(energy.x,energy.y,energy.z,reduced ? 0:age),
-            SIMD4(cursor.x,cursor.y,velocity.x*0.84,-velocity.y*0.5),
-            SIMD4(Float(latestRow),Float(ridges),binHz,dt*60),
-            SIMD4(Float(drawableSize.width),Float(drawableSize.height),active ? 1:0,reduced ? 0:1)
-        ]
+        var params = FluidUniforms(
+            band:SIMD4(energy.x,energy.y,energy.z,reduced ? 0:age),
+            pad:SIMD4(cursor.x,cursor.y,velocity.x*0.84,-velocity.y*0.5),
+            history:SIMD4(Float(latestRow),Float(ridges),binHz,dt*60),
+            screen:SIMD4(Float(drawableSize.width),Float(drawableSize.height),active || playback ? 1:0,reduced ? 0:1),
+            morph:SIMD4(intensity,stereo,rage ? 1:0,appearance ? 1:0),
+            theme:SIMD4(target.x,target.y,playback ? 1:0,Float(trail.count*3)))
         let next=1-phase
         kernel.setComputePipelineState(gpu.step)
         kernel.setTexture(gpu.pressure[phase],index:0)
         kernel.setTexture(gpu.pressure[next],index:1)
-        params.withUnsafeBytes { kernel.setBytes($0.baseAddress!,length:$0.count,index:0) }
+        withUnsafeBytes(of:&params) { kernel.setBytes($0.baseAddress!,length:$0.count,index:0) }
         kernel.dispatchThreads(MTLSize(width:192,height:160,depth:1),threadsPerThreadgroup:MTLSize(width:16,height:8,depth:1))
         if fresh {
             kernel.setComputePipelineState(gpu.spectrum)
             kernel.setBuffer(data,offset:0,index:0)
-            params.withUnsafeBytes {kernel.setBytes($0.baseAddress!,length:$0.count,index:1)}
+            withUnsafeBytes(of:&params) {kernel.setBytes($0.baseAddress!,length:$0.count,index:1)}
             kernel.setTexture(gpu.rows,index:0)
             kernel.dispatchThreads(MTLSize(width:256,height:1,depth:1),threadsPerThreadgroup:MTLSize(width:64,height:1,depth:1))
         }
@@ -407,7 +591,7 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
         render.setRenderPipelineState(gpu.fill)
         render.setFragmentTexture(gpu.pressure[next],index:0)
         render.setFragmentBuffer(data,offset:0,index:1)
-        params.withUnsafeBytes {
+        withUnsafeBytes(of:&params) {
             render.setFragmentBytes($0.baseAddress!,length:$0.count,index:0)
             render.setVertexBytes($0.baseAddress!,length:$0.count,index:0)
             render.setVertexBytes($0.baseAddress!,length:$0.count,index:1)
@@ -421,7 +605,7 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
         if !reduced {
             render.setRenderPipelineState(gpu.sparks)
             trail.withUnsafeBytes {render.setVertexBytes($0.baseAddress!,length:$0.count,index:0)}
-            render.drawPrimitives(type:.point,vertexStart:0,vertexCount:trail.count*3)
+            render.drawPrimitives(type:.point,vertexStart:0,vertexCount:trail.count*3 + (rage ? 128 : 0))
         }
         render.endEncoding()
         command.addCompletedHandler {_ in gate.signal()}
