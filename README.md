@@ -10,6 +10,15 @@ Open the waveform control on Home. The original iKoda player remains available i
 | Voice | Record a guide up to 60 seconds. Export the take as WAV, MIDI or a JSON contour. Produce from guide uses the WAV in cover mode. |
 | Mix | Separate an imported track. Tap Loop, rotate level, pan and echo controls, then change pitch and formant in semitones. Apply reprocesses the original vocal. Export individual files using their share controls. |
 
+## Rage and Morph
+
+Standard uses Turbo. Pro defaults to 50 steps. Rage selects SFT (Base for stem tasks), 100 diffusion steps, DPM3M, 1.7B planning for song generation and a 32-bit floating point WAV. A longer render uses more power and can increase heat. More steps do not guarantee a better result. Start with a short take.
+
+- Liked Songs uses the active profile, preferring a local copy. If a track needs a download, the app needs an accessible, decodable source. Choose Find drop for a 15-second preview or choose up to 90 seconds for editing. Drop detection estimates a sustained rise in energy and bass.
+- Shape controls tone and style blending. Finger speed sets Z drive and two-finger spacing controls stereo width. Record, replay, scrub or clear a take. Export motion WAV applies the full-resolution lane and mixer strip settings to the source. For AI synthesis, up to 301 points control the A/B latent mix at 25 Hz and Z/width shape decoded audio. Short takes hold their final point.
+- AI maps six controls to prompt descriptions and sampling parameters. Look changes the app palette, glass, cover lighting and animation. Beat uses a tempo clock, separate from the audio callback. Rage overrides the palette with a red-black theme.
+- Save scene stores controls, A/B text, generation settings, seed, motion and mix levels locally. Tap the name to recall it or use DNA A and B to combine saved style prompts. These are prompt and seed presets. They contain no singer identity model or audio files. Long-press to delete.
+
 ## Runtime and signal flow
 
 ```mermaid

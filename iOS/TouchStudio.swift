@@ -12,6 +12,23 @@ struct TouchStudio: View {
     @State private var transport = StudioTransport()
     @State private var x = 0.5
     @State private var y = 0.5
+    @State private var z = 0.0
+    @State private var width = 0.5
+    @State private var lane = MorphLane()
+    @State private var recording=false
+    @State private var replaying=false
+    @State private var liked=false
+    @State private var baked:URL?
+    @State private var scenes=[MorphScene]()
+    @State private var sceneName=""
+    @State private var nameSheet=false
+    @AppStorage("mixer.look") private var look=false
+    @AppStorage("mixer.haptic") private var haptic=false
+    @State private var direction=Direction()
+    @State private var direct=false
+    @State private var loaded=false
+    @State private var lastPulse=0.0
+    private var accent:Color {studio.rage ? Color(red:1,green:0.19,blue:0.22) : (look ? Color(hue:x,saturation:0.65,brightness:1):.mint)}
     @State private var second = ""
     @State private var panel = 0
     @State private var importing = false
@@ -32,15 +49,15 @@ struct TouchStudio: View {
     var body: some View {
         VStack(spacing:12) {
             HStack {
-                Text("MIXER").tracking(4).font(.headline)
+                Text(studio.rage ? "RAGE":"MIXER").tracking(4).font(.headline).foregroundStyle(accent).shadow(color:accent,radius:studio.rage ? 9:0)
                 Spacer()
-                key("Pro tools","dial.high"){ stop(); if panel==3 {panel=0};details=true }.disabled(processing)
+                key("Pro tools","dial.high"){ sync();stop(); if panel==3 {panel=0};details=true }.disabled(processing)
                 key("","xmark"){ stop(); dismiss() }
             }
             HStack(spacing:0) {
                 ForEach(labels.indices,id:\.self) { i in
                     Text(labels[i]).frame(maxWidth:.infinity).padding(.vertical,12)
-                        .background(panel==i ? Color.mint.opacity(0.23) : Color.clear,in:Capsule())
+                        .background(panel==i ? accent.opacity(0.23) : Color.clear,in:Capsule())
                         .contentShape(Rectangle()).onTapGesture { if i==3 {stop();player.pause()};panel=i }
                         .accessibilityAddTraits(.isButton)
                 }
@@ -48,15 +65,19 @@ struct TouchStudio: View {
             ScrollView {
                 VStack(spacing:16) {
                     if panel != 3 {
-                        HStack {
-                            key("Import","arrow.down.doc"){importing=true}
+                        ScrollView(.horizontal,showsIndicators:false) {
+                          HStack {
+                            key("Liked Songs","heart.fill"){stop();player.pause();liked=true}
+                            key("Files","arrow.down.doc"){importing=true}
+                            if studio.source != nil {key("Drop","bolt.fill"){drop()}}
                             if studio.source != nil {
                                 key(running ? "Stop":"Loop",running ? "stop.fill":"play.fill"){ if running {stop()} else {play()} }
                             }
                             if let song=studio.songs.first {
                                 key("Latest","waveform"){studio.source=studio.file(song);studio.duration=max(1,Int(song.duration ?? 30))}
                             }
-                        }.disabled(processing || studio.busy)
+                          }
+                        }.disabled(processing || studio.busy || recording || replaying)
                         if let source=studio.source {
                             Text(source.lastPathComponent).lineLimit(1).truncationMode(.middle).font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
@@ -69,16 +90,26 @@ struct TouchStudio: View {
             }.scrollDismissesKeyboard(.interactively)
         }
         .padding(.horizontal,16).padding(.top,12)
-        .background(LinearGradient(colors:[Color(red:0.04,green:0.13,blue:0.17),.black],startPoint:.topLeading,endPoint:.bottomTrailing).ignoresSafeArea())
-        .preferredColorScheme(.dark).tint(.mint)
-        .sheet(isPresented:$details){MixerStudio(showTracks:false)}
+        .background(MorphAtmosphere(rage:studio.rage,active:look,x:x,y:y,z:z,width:width,bpm:Double(studio.bpm>0 ? studio.bpm:135),playing:running,haptics:haptic,overlay:false).ignoresSafeArea())
+        .preferredColorScheme(.dark).tint(accent)
+        .sheet(isPresented:$details,onDismiss:{readSettings()}){MixerStudio(showTracks:false)}
+        .sheet(isPresented:$liked){ LikedPicker(rage:studio.rage){url,song in studio.useLiked(url,song)} }
+        .alert("Save scene",isPresented:$nameSheet){
+            TextField("Name",text:$sceneName)
+            Button("Save"){saveScene()}
+            Button("Cancel",role:.cancel){}
+        }
         .fileImporter(isPresented:$importing,allowedContentTypes:[.audio]) { result in
             do {studio.importing="source";studio.load(try result.get())} catch {studio.message=error.localizedDescription}
         }
-        .onAppear { if !studio.busy {studio.refresh()}; second=studio.options.morphCaption ?? "";x=studio.options.morphX ?? 0.5;y=studio.options.morphY ?? 0.5 }
-        .onChange(of:studio.source) {stop();stems=[];originalVoice=nil}
+        .onAppear {if !studio.busy {studio.refresh()}; readSettings()}
+        .task { if !loaded {scenes=await SceneDisk.shared.read();loaded=true} }
+        .onChange(of:studio.source) {stop();stems=[];originalVoice=nil;baked=nil}
         .onChange(of:studio.songs.first?.id) {if let song=studio.songs.first {studio.source=studio.file(song)}}
-        .onChange(of:x){apply()}.onChange(of:y){apply()}
+        .onChange(of:point){apply()}
+        .onChange(of:look){publish()}
+        .onChange(of:studio.bpm){publish()}
+        .onChange(of:recording){if !recording {sync()}}
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)){_ in stop()}
         .task(id:studio.busy) {
             while studio.busy && !Task.isCancelled {
@@ -90,26 +121,14 @@ struct TouchStudio: View {
                 try? await Task.sleep(for:.seconds(1))
             }
         }
-        .onDisappear {stop()}
+        .onDisappear {stop();publish();if !studio.busy {sync()}}
     }
 
     @ViewBuilder private var workspace: some View {
         @Bindable var s=studio
         switch panel {
         case 0:
-            FluidPad(device:device,x:$x,y:$y).frame(height:320)
-            field("A   Describe the sound",$s.style)
-            field("B   Second style for latent blend",$second)
-            Text("X blends A and B. Y changes the blend over time. During playback the pad controls tone and width.")
-                .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                key(studio.options.pro ? "Pro":"Standard","sparkles"){studio.setPro(!studio.options.pro)}
-                key("Song","music.note"){studio.options.mode="text2music"}
-                if studio.source != nil {key("Remix","repeat"){studio.options.mode="cover-nofsq"}}
-            }.disabled(studio.busy)
-            key(studio.actionTitle,"waveform.badge.plus"){
-                stop();player.pause();studio.options.morphCaption=second;studio.options.morphX=x;studio.options.morphY=y;studio.run()
-            }.disabled(studio.busy || processing)
+            shape
         case 1:
             if let url=studio.source {
                 field("Describe replacement",$s.style)
@@ -156,7 +175,7 @@ struct TouchStudio: View {
     }
 
     private func key(_ label:String,_ icon:String,_ action:@escaping ()->Void)->some View {
-        Button(action:action){HStack(spacing:6){Image(systemName:icon);if !label.isEmpty {Text(label)}}.font(.caption.bold()).padding(.horizontal,14).frame(minHeight:44).background(.thinMaterial,in:Capsule()).overlay(Capsule().stroke(.mint.opacity(0.26)))}.buttonStyle(.plain)
+        Button(action:action){HStack(spacing:6){Image(systemName:icon);if !label.isEmpty {Text(label)}}.font(.caption.bold()).padding(.horizontal,14).frame(minHeight:44).background(.thinMaterial,in:Capsule()).overlay(Capsule().stroke(accent.opacity(0.26)))}.buttonStyle(.plain)
     }
     private func field(_ title:String,_ text:Binding<String>)->some View {
         TextField(title,text:text,axis:.vertical).padding(16).background(.thinMaterial,in:RoundedRectangle(cornerRadius:18))
@@ -166,7 +185,7 @@ struct TouchStudio: View {
         return VStack {
             ZStack {
                 Circle().stroke(.white.opacity(0.1),lineWidth:4)
-                Circle().trim(from:0,to:CGFloat(f*0.8)).stroke(.mint,style:StrokeStyle(lineWidth:4,lineCap:.round)).rotationEffect(.degrees(126))
+                Circle().trim(from:0,to:CGFloat(f*0.8)).stroke(accent,style:StrokeStyle(lineWidth:4,lineCap:.round)).rotationEffect(.degrees(126))
                 Text(String(format:"%.1f",value.wrappedValue)).font(.caption.monospacedDigit())
             }.frame(width:55,height:55).contentShape(Circle())
             .gesture(DragGesture(minimumDistance:0).onChanged{ g in
@@ -178,22 +197,168 @@ struct TouchStudio: View {
             Text(name).font(.caption2)
         }.frame(maxWidth:.infinity)
     }
+    private var point:MorphPoint {MorphPoint(t:0,x:x,y:y,z:z,width:width)}
+    private var shape: some View {
+        VStack(spacing:14){
+            PowerStrip(studio:studio)
+            if studio.rage {
+                Text("1.7B   /   100 STEPS   /   32F WAV").tracking(1.6).font(.caption2.monospaced().bold()).foregroundStyle(accent)
+            }
+            FluidPad(device:device,x:$x,y:$y,z:$z,width:$width,rage:studio.rage,appearance:look,playback:replaying)
+                .frame(height:300)
+            MorphConsole(lane:$lane,x:$x,y:$y,z:$z,width:$width,recording:$recording,replaying:$replaying,
+                         rage:studio.rage,canExport:studio.source != nil && !processing && !studio.busy,
+                         onExport:{bounce()},onStart:{if studio.source != nil {play()}})
+                .disabled(studio.busy || processing)
+            if let file=baked { ShareLink(item:file){Label("Export motion WAV",systemImage:"square.and.arrow.up")} }
+            generator.disabled(processing || studio.busy || recording || replaying)
+        }
+    }
+
+    private var generator: some View {
+        @Bindable var s=studio
+        return VStack(spacing:12) {
+            field("A   Describe the sound",$s.style)
+            field("B   Second style or saved DNA",$second)
+            Text("Drag to blend. Speed sets energy. Spread two fingers for width. A recorded take drives generation until cleared.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                key("Song","music.note"){studio.options.mode="text2music"}
+                if studio.source != nil {key("Remix","repeat"){studio.options.mode="cover-nofsq"}}
+                key("Reset","arrow.counterclockwise"){x=0.5;y=0.5;z=0;width=0.5;apply()}
+            }
+            key(studio.actionTitle,"waveform.badge.plus"){stop();player.pause();sync();studio.run()}
+                .frame(maxWidth:.infinity).background(accent.opacity(0.23),in:Capsule())
+            HStack(spacing:6) {
+                key("AI",direct ? "checkmark.circle.fill":"sparkles"){direct.toggle()}
+                key("Look",look ? "checkmark.circle.fill":"paintpalette"){look.toggle()}
+                key("Beat",haptic ? "checkmark.circle.fill":"hand.tap"){haptic.toggle()}
+            }
+            if direct {
+                VStack(spacing:12) {
+                    HStack {dial("Creativity",$direction.creative,0...1);dial("Drive",$direction.drive,0...1);dial("Emotion",$direction.emotion,0...1)}
+                    HStack {dial("Layers",$direction.layers,0...1);dial("Drop",$direction.drop,0...1);dial("Build",$direction.rise,0...1)}
+                }.padding(14).background(.thinMaterial,in:RoundedRectangle(cornerRadius:25))
+            }
+            sceneStrip
+        }
+    }
+    private var sceneStrip: some View {
+        VStack(alignment:.leading,spacing:10){
+            HStack {
+                Text("SCENES").tracking(2).font(.caption.bold())
+                Spacer()
+                key("Save scene","plus"){sceneName="";nameSheet=true}.disabled(!loaded)
+            }
+            ScrollView(.horizontal,showsIndicators:false){
+                HStack {
+                    ForEach(scenes){ scene in
+                        VStack(alignment:.leading,spacing:4){
+                            key(scene.name,"waveform"){restore(scene)}
+                            if !scene.a.isEmpty {
+                                HStack {
+                                    key("DNA A","a.circle"){studio.style=scene.a;studio.options.seed=scene.options.seed}
+                                    key("DNA B","b.circle"){second=scene.a}
+                                }
+                            }
+                        }.padding(6).background(.thinMaterial,in:RoundedRectangle(cornerRadius:22))
+                        .contextMenu {Button("Delete scene",role:.destructive){scenes.removeAll{$0.id==scene.id};persist()}}
+                    }
+                }
+            }
+        }
+    }
+    private func publish(){
+        let d=UserDefaults.standard
+        d.set(x,forKey:"mixer.x");d.set(y,forKey:"mixer.y");d.set(z,forKey:"mixer.z")
+        d.set(width,forKey:"mixer.width");d.set(Double(studio.bpm>0 ? studio.bpm:135),forKey:"mixer.bpm")
+    }
+    private func readSettings(){
+        let o=studio.options
+        x=o.morphX ?? 0.5;y=o.morphY ?? 0.5;z=o.morphZ ?? 0;width=o.stereo ?? 0.5
+        second=o.morphCaption ?? "";lane=o.motion ?? MorphLane();direct=o.direction != nil
+        direction=o.direction ?? Direction();apply()
+    }
+    private func sync(){
+        studio.options.morphCaption=second
+        studio.options.morphX=x;studio.options.morphY=y;studio.options.morphZ=z;studio.options.stereo=width
+        studio.options.direction=direct ? direction:nil
+        studio.options.motion=lane.duration>0 ? lane:nil
+        studio.options.output=studio.format;studio.options.plan=studio.planning
+        publish()
+    }
+    private func saveScene(){
+        sync()
+        var config=studio.options
+        if config.seed.isEmpty {config.seed=String(Int.random(in:1...2_000_000_000));studio.options.seed=config.seed}
+        let name=sceneName.trimmingCharacters(in:.whitespacesAndNewlines)
+        let scene=MorphScene(name:name.isEmpty ? "Scene \(scenes.count+1)":String(name.prefix(42)),
+                             a:studio.style,b:second,point:point,look:look,haptic:haptic,options:config,
+                             bpm:studio.bpm,gain:gain,pan:pan,send:send)
+        scenes.insert(scene,at:0);persist()
+    }
+    private func persist(){
+        let snapshot=scenes
+        Task {do {try await SceneDisk.shared.save(snapshot)} catch {studio.message=error.localizedDescription}}
+    }
+    private func restore(_ s:MorphScene){
+        guard s.gain.count==4,s.pan.count==4,s.send.count==4 else {return}
+        studio.options=s.options;studio.bpm=s.bpm;studio.style=s.a
+        studio.format=s.options.output;studio.planning=s.options.plan
+        gain=s.gain;pan=s.pan;send=s.send;look=s.look;haptic=s.haptic
+        UserDefaults.standard.set(studio.rage,forKey:"mixer.rage")
+        readSettings();publish()
+    }
+    private func bounce(){
+        guard let url=studio.source,!processing else {return}
+        let files=stems.isEmpty ? [url]:stems
+        let take=lane,g=gain,p=pan,s=send
+        processing=true;stop();studio.message="Rendering motion…"
+        Task {
+            defer {processing=false}
+            do {
+                let file=try await Task.detached {try MorphExport.render(files:files,lane:take,gain:g,pan:p,send:s)}.value
+                baked=file;studio.message="Motion WAV ready to share."
+            } catch {studio.message=error.localizedDescription}
+        }
+    }
+    private func drop(){
+        guard let url=studio.source,!processing else {return}
+        processing=true;stop();player.pause();studio.message="Finding the drop…"
+        let ticket=epoch
+        Task {
+            defer {processing=false}
+            do {
+                let (file,impact)=try await Task.detached {
+                    let hit=try DropFinder.scan(url)
+                    let clip=try DropFinder.preview(url,region:hit)
+                    return (clip,hit.impact)
+                }.value
+                guard studio.source==url,ticket==epoch else {try? FileManager.default.removeItem(at:file);return}
+                studio.message=String(format:"Drop at %d:%02d · looping preview",Int(impact)/60,Int(impact)%60)
+                play(file)
+            } catch {studio.message=error.localizedDescription}
+        }
+    }
+
     private func apply(){
-        sc_color(device.ptr,Float(x),Float(y))
+        sc_morph(device.ptr,Float(x),Float(y),Float(z),Float(width))
+        let now=ProcessInfo.processInfo.systemUptime
+        if now-lastPulse>0.1 && (look || studio.rage) {publish();lastPulse=now}
         for i in 0..<4 {sc_channel(device.ptr,UInt32(i),Float(gain[i]),Float(pan[i]),Float(send[i]))}
     }
     private func stop(){
         epoch+=1;running=false
         Task {await transport.stop()}
     }
-    private func play(){
-        guard let url=studio.source else {return}
+    private func play(_ override:URL?=nil){
+        guard let url=override ?? studio.source else {return}
         player.pause()
         epoch+=1
         let id=epoch
         let fresh=StudioDevice()
         device=fresh;apply();running=true
-        let files=stems.isEmpty ? [url]:stems
+        let files=override != nil || stems.isEmpty ? [url]:stems
         Task {
             guard id==epoch else {return}
             do {try await transport.start(device:fresh,files:files)}

@@ -85,6 +85,7 @@ nonisolated enum Engine {
     private let index = URL.applicationSupportDirectory.appending(path: "MixerSongs.json")
     init() {
         songs = (try? JSONDecoder().decode([Song].self, from: Data(contentsOf:index))) ?? []
+        if UserDefaults.standard.bool(forKey:"mixer.rage") {setRage()}
         refresh()
     }
     func refresh() {
@@ -159,12 +160,16 @@ nonisolated enum Engine {
         lyrics = (try? String(contentsOf:Engine.words.appending(path:key+".txt"),encoding:.utf8)) ?? ""
         if let data = try? Data(contentsOf:Engine.words.appending(path:key+".json")),
            let old = try? JSONDecoder().decode(MixOptions.self,from:data) {
-            options=old; timing=old.gridTiming ?? ""; bpm=old.tempo; duration=old.seconds; format=old.output; planning=old.plan
+            options=old; UserDefaults.standard.set(rage,forKey:"mixer.rage"); timing=old.gridTiming ?? ""; bpm=old.tempo; duration=old.seconds; format=old.output; planning=old.plan
         }
         source=nil;reference=nil;adapter=nil
         message = "Settings restored. Select any external audio or LoRA files again."
     }
     func setPro(_ on:Bool) {
+        options.rage=false
+        UserDefaults.standard.set(false,forKey:"mixer.rage")
+        options.shift=on ? 1:3
+        options.topK=0;options.topP=0.9
         options.pro=on
         options.model=options.stems ? "base":(on ? "sft":"turbo")
         options.steps=on || options.stems ? 50:8
@@ -202,6 +207,7 @@ nonisolated enum Engine {
     func produce(_ purpose:String) async throws {
         let prompt=style.trimmingCharacters(in:.whitespacesAndNewlines)
         var cfg=options
+        if cfg.rage==true { cfg.steps=100;cfg.pro=true;cfg.model=cfg.stems ? "base":"sft" }
         cfg.gridTiming=timing
         cfg.seconds=duration;cfg.output=format;cfg.tempo=bpm;cfg.plan=planning
         let work=URL.temporaryDirectory.appending(path:UUID().uuidString)
@@ -286,6 +292,11 @@ nonisolated struct MixOptions: Codable, Sendable {
     var morphX:Double?
     var morphY:Double?
     var gridTiming:String?
+    var rage:Bool?
+    var direction:Direction?
+    var morphZ:Double?
+    var stereo:Double?
+    var motion:MorphLane?
     var mode="text2music"
     var label:String { Self.titles[Self.modes.firstIndex(of:mode) ?? 0] }
     var stems:Bool { ["lego","extract","complete"].contains(mode) }
@@ -327,8 +338,30 @@ nonisolated struct MixOptions: Codable, Sendable {
             "lm_temperature":temperature,"lm_top_p":topP,"lm_top_k":topK,"lm_negative_prompt":negative,
             "seed":Int(seed) ?? -1,"lm_seed":Int(seed) ?? -1,"solver":solver,"inference_steps":steps,
             "guidance_scale":scale,"shift":shift,"adapter_scale":adapterScale,"output_format":output,"mp3_bitrate":pro ? 320:192]
-        if mode=="text2music",purpose=="generate" {
-            body["morphCaption"]=morphCaption ?? ""
+        if let d=direction {
+            body["caption"]=d.prompt(caption)
+            body["lm_temperature"]=0.45+0.79*d.creative
+            body["lm_top_p"]=0.77+0.22*d.creative
+            body["lm_top_k"]=Int(12+78*d.creative)
+            if model != "turbo" {body["guidance_scale"]=max(1,min(10,scale+1.5*(d.drive-0.5)))}
+        }
+        if ["text2music","cover","cover-nofsq"].contains(mode),purpose=="generate" {
+            let alt=(morphCaption ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+            body["morphCaption"]=alt.isEmpty ? "":(direction?.prompt(alt) ?? alt)
+            body["morphZ"]=morphZ ?? 0
+            body["morphWidth"]=stereo ?? 0.5
+            if let lane=motion,lane.duration>0 {
+                let n=min(300,max(1,Int(ceil(lane.duration*30))))
+                var keys=[UInt32]()
+                func byte(_ a:Double)->UInt32 { UInt32((min(1,max(0,a))*255).rounded()) }
+                for i in 0...n {
+                    let p=lane.sample(lane.duration*Double(i)/Double(n))
+                    let xy=(byte(p.x)<<24) | (byte(p.y)<<16)
+                    keys.append(xy | (byte(p.z)<<8) | byte(p.width))
+                }
+                body["motionSeconds"]=lane.duration
+                body["motionKeys"]=keys
+            }
             body["morphX"]=morphX ?? 0.5
             body["morphY"]=morphY ?? 0.5
         }
@@ -395,6 +428,7 @@ struct MixerStudio:View {
     @State private var query=""
     @State private var pending:Song?
     @State private var full=false
+    @State private var liked=false
     @AppStorage("mixer.endpoint") private var endpoint=""
     private var remote:URL? {
         guard let url=URL(string:endpoint),let scheme=url.scheme,["https","http"].contains(scheme),url.host != nil,url.user==nil,url.password==nil else{return nil}
@@ -419,7 +453,10 @@ struct MixerStudio:View {
                     serverSection
                 }
             }
-            .navigationTitle("Studio")
+            .navigationTitle(state.rage ? "RAGE Studio":"Studio")
+            .preferredColorScheme(state.rage ? .dark:nil)
+            .tint(state.rage ? .red:.accentColor)
+            .sheet(isPresented:$liked){LikedPicker(rage:state.rage){ url,song in state.useLiked(url,song,referenceOnly:state.importing=="reference") }}
             .toolbar {ToolbarItem(placement:.confirmationAction){ Button("Done"){dismiss()} }}
             .onAppear { if !state.busy {state.refresh()} }
             .task(id:state.busy) {
@@ -469,20 +506,18 @@ struct MixerStudio:View {
             Picker("Task",selection:$s.options.mode) {
                 ForEach(MixOptions.modes.indices,id:\.self){ i in Text(MixOptions.titles[i]).tag(MixOptions.modes[i]) }
             }.onChange(of:state.options.mode){_,new in
-                if state.options.stems {state.options.model="base";state.options.steps=50}
+                if state.options.stems {state.options.model="base";state.options.steps=state.rage ? 100:50}
                 if new=="cover-nofsq" {state.options.noise=0.05}
                 if new=="cover" {state.options.noise=0.3}
             }
             if state.options.mode != "edit" {
-                Toggle("Pro",isOn:$s.options.pro).onChange(of:state.options.pro){_,on in
-                    state.setPro(on)
-                }
+                PowerStrip(studio:state)
                 Picker("Model",selection:$s.options.model) {
                     if !state.options.stems {Text("Turbo").tag("turbo");Text("SFT").tag("sft")}
                     Text("Base").tag("base")
-                }.onChange(of:state.options.model){_,name in state.options.steps=name=="turbo" ? 8:50}
+                }.onChange(of:state.options.model){_,name in state.options.steps=state.rage ? 100:(name=="turbo" ? 8:50)}.disabled(state.rage)
             }
-        } footer:{ if state.options.pro && state.options.mode != "edit" {Text("Pro · 1.7B planning and prompt tools, 50-step default, WAV 24-bit. Requires more memory and time.")} }
+        } footer:{ if state.rage {Text("RAGE · 1.7B planning · 100 steps · 32-bit float. Start with a short take.")} else if state.options.pro && state.options.mode != "edit" {Text("Pro · 1.7B planning and prompt tools, 50-step default, WAV 24-bit. Requires more memory and time.")} }
     }
     @ViewBuilder private var promptSection:some View {
         @Bindable var s=state
@@ -508,6 +543,9 @@ struct MixerStudio:View {
     private func picker(_ name:String,_ kind:String,_ file:URL?)->some View {
         HStack {
             Button(file?.lastPathComponent ?? name){state.importing=kind;importing=true}.lineLimit(1).buttonStyle(.borderless)
+            if kind != "adapter" {
+                Button("Liked Songs",systemImage:"heart.fill"){player.pause();state.importing=kind;liked=true}.buttonStyle(.borderless)
+            }
             if file != nil {
                 Spacer()
                 Button("Clear"){if kind=="source" {state.source=nil} else if kind=="adapter" {state.adapter=nil} else {state.reference=nil}}.buttonStyle(.borderless)
@@ -557,8 +595,8 @@ struct MixerStudio:View {
                 Picker("Meter",selection:$s.options.meter){Text("Auto").tag("");ForEach(["2","3","4","6"],id:\.self){Text($0).tag($0)}}
                 Picker("Format",selection:$s.format){
                     Text("MP3").tag("mp3");Text("WAV 16").tag("wav16");Text("WAV 24").tag("wav24");Text("WAV Float").tag("wav32")
-                }
-                if state.options.mode=="text2music" {Toggle("AI planning",isOn:$s.planning)}
+                }.disabled(state.rage)
+                if state.options.mode=="text2music" {Toggle("AI planning",isOn:$s.planning).disabled(state.rage)}
                 Stepper("Variations · \(state.options.batch)",value:$s.options.batch,in:1...5)
             }
         }
@@ -568,7 +606,7 @@ struct MixerStudio:View {
         if state.options.mode != "edit" {
             DisclosureGroup("Advanced"){
                 TextField("Seed · random",text:$s.options.seed).keyboardType(.numberPad)
-                Stepper("Steps · \(state.options.steps)",value:$s.options.steps,in:1...100)
+                Stepper("Steps · \(state.options.steps)",value:$s.options.steps,in:1...100).disabled(state.rage)
                 Picker("Solver",selection:$s.options.solver){ ForEach(["euler","sde","dpm3m","stork4"],id:\.self){Text($0).tag($0)} }
                 slider("Guidance",value:$s.options.scale,range:0...15)
                 slider("Shift",value:$s.options.shift,range:0.1...10)

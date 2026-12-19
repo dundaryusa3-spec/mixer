@@ -18,7 +18,7 @@ if 'libMixer.a' not in (root/p).read_text() and 'libStudio.a' not in (root/p).re
                 SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/../Mixer.h";
                 OTHER_LDFLAGS = ("$(inherited)", "$(SRCROOT)/../libMixer.a", "-lc++", "-framework", "Metal", "-framework", "MetalKit", "-framework", "Accelerate", "-framework", "Foundation", "-framework", "AudioToolbox");
                 PRODUCT_NAME = "$(TARGET_NAME)";''',2)
-    s=(root/p).read_text().replace('PRODUCT_BUNDLE_IDENTIFIER = ivors.Koda.', 'PRODUCT_BUNDLE_IDENTIFIER = io.sosy.acestep.').replace('INFOPLIST_KEY_CFBundleDisplayName = Koda;', 'INFOPLIST_KEY_CFBundleDisplayName = Mixer;').replace('MARKETING_VERSION = 0.4;', 'MARKETING_VERSION = 1.2;').replace('DEVELOPMENT_TEAM = 8VC8P8Y34N;', 'DEVELOPMENT_TEAM = "";')
+    s=(root/p).read_text().replace('PRODUCT_BUNDLE_IDENTIFIER = ivors.Koda.', 'PRODUCT_BUNDLE_IDENTIFIER = io.sosy.acestep.').replace('INFOPLIST_KEY_CFBundleDisplayName = Koda;', 'INFOPLIST_KEY_CFBundleDisplayName = Mixer;').replace('MARKETING_VERSION = 0.4;', 'MARKETING_VERSION = 1.3;').replace('DEVELOPMENT_TEAM = 8VC8P8Y34N;', 'DEVELOPMENT_TEAM = "";')
     (root/p).write_text(s)
     for n in ['Shared/WidgetShare.swift','Koda-iOS.entitlements']:
         f=root/n;f.write_text(f.read_text().replace('group.ivors.Koda','group.io.sosy.acestep'))
@@ -81,3 +81,25 @@ for f in Path('iOS').glob('*.swift'):
 info=root/'Koda-Info.plist'
 if 'CADisableMinimumFrameDurationOnPhone' not in info.read_text():
     info.write_text(info.read_text().replace('<dict>','<dict>\n    <key>CADisableMinimumFrameDurationOnPhone</key><true/>',1).replace('Koda listens only while you search by voice.','Mixer uses the microphone for voice search and recording melody or rhythm guides.'))
+
+# Keep the iOS playback theme outside the shared macOS layouts.
+phone='Koda/App/RootView.swift'
+now='Koda/Player/NowPlayingView.swift'
+if 'MixerRootLook(' not in (root/phone).read_text():
+    edit(phone, '        phone\n        #else',
+         '        phone.modifier(MixerRootLook(suspended: showsNowPlaying))\n        #else')
+if 'MixerMeshVisibility(' not in (root/now).read_text():
+    mesh='            MeshBackground(palette: app.nowPlayingPalette.palette, isAnimating: player.wantsToPlay && app.settings.animatesPlayerBackground)'
+    edit(now,mesh,mesh+'\n            #if os(iOS)\n                .modifier(MixerMeshVisibility())\n            #endif')
+if 'MixerPlayerAtmosphere(' not in (root/now).read_text():
+    layout='            if isWide { wideLayout } else { tallLayout }'
+    edit(now,layout,'''            #if os(iOS)
+            MixerPlayerAtmosphere(overlay: showsMotionArt)
+            #endif
+'''+layout)
+if 'MixerCoverLook(' not in (root/now).read_text():
+    cover='            .matchedGeometryEffect(id: "artwork", in: artworkSpace, isSource: false)'
+    edit(now,cover,'''            #if os(iOS)
+            .modifier(MixerCoverLook(expanded: big && !showsMotionArt))
+            #endif
+'''+cover)
