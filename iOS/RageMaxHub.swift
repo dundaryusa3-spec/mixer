@@ -30,6 +30,9 @@ struct RageMaxHub: View {
     @State private var busy = false
     @State private var status = ""
     @State private var request: Task<Void,Never>?
+    @State private var dropTask: Task<Void,Never>?
+    @State private var dropBusy = false
+    @State private var dropStatus = ""
     @AppStorage("mixer.max.autoMorph") private var autoMorph = false
     @AppStorage("mixer.max.bass") private var adaptiveBass = false
     @AppStorage("mixer.max.master") private var mastering = true
@@ -95,6 +98,10 @@ struct RageMaxHub: View {
                         .disabled(library.liked.isEmpty)
                 }
                 Section("Studio DSP") {
+                    Button("Find strongest drop",systemImage:"bolt.fill") { findDrop() }
+                        .disabled(dropBusy || player.current?.id.hasPrefix("mixer-") != true)
+                    if dropBusy { ProgressView() }
+                    if !dropStatus.isEmpty { Text(dropStatus).font(.footnote).foregroundStyle(.secondary) }
                     Toggle("Auto Morph",isOn:$autoMorph)
                     Toggle("Adaptive Bass",isOn:$adaptiveBass)
                     Toggle("Rage Mastering",isOn:$mastering)
@@ -122,8 +129,29 @@ struct RageMaxHub: View {
             .onAppear {
                 if let saved = UserDefaults.standard.array(forKey:"mixer.eq.gains") as? [Double], saved.count == 31 { eq = saved }
             }
-            .onDisappear { request?.cancel() }
+            .onDisappear { request?.cancel(); dropTask?.cancel() }
             .onChange(of:mastering) { _,value in player.setMixerMastering(value) }
+        }
+    }
+    private func findDrop() {
+        guard let song = player.current, song.id.hasPrefix("mixer-") else { return }
+        let name = String(song.id.dropFirst(6))
+        guard UUID(uuidString:(name as NSString).deletingPathExtension) != nil,
+              ["wav","mp3"].contains((name as NSString).pathExtension) else { return }
+        let url = URL.documentsDirectory.appending(path:"Music").appending(path:name)
+        dropBusy = true; dropStatus = ""
+        dropTask = Task {
+            defer { dropBusy = false }
+            let worker = Task.detached(priority:.userInitiated) { try DropFinder.scan(url) }
+            do {
+                let region = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+                try Task.checkCancellation()
+                guard player.current?.id == song.id else { dropStatus = "Track changed."; return }
+                player.seek(to:region.impact)
+                dropStatus = "Drop at " + region.impact.formatted(.number.precision(.fractionLength(2))) + " s"
+            } catch {
+                if !Task.isCancelled { dropStatus = error.localizedDescription }
+            }
         }
     }
     private func unique(_ songs:[Song])->[Song] {

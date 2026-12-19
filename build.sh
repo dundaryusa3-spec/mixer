@@ -13,6 +13,13 @@ if [ ! -d Source/Koda.xcodeproj ]; then
   fetch_source Ivorisnoob/iKoda 44fb8e1415c33fc9e8c1ced36e276ca88e406064 Source
 fi
 python3 integrate.py
+if [ "${1:-}" != "engine" ]; then
+  eqtmp=$(mktemp -d)
+  { echo 'import Foundation'; sed -n '/^nonisolated struct Biquad {/,$p' Source/KodaCore/Sources/KodaCore/Playback/AutoMix/TransitionDSP.swift; } > "$eqtmp/Biquad.swift"
+  swiftc -swift-version 6 -parse-as-library "$eqtmp/Biquad.swift" Source/KodaCore/Sources/KodaCore/Playback/Equalizer.swift Tests/rage_eq.swift -o "$eqtmp/rage-eq"
+  "$eqtmp/rage-eq"
+  rm -rf "$eqtmp"
+fi
 if [ ! -s libMixer.a ]; then
  cmake -S . -B engine-build -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO -DGGML_METAL=ON -DGGML_BLAS=OFF -DGGML_ACCELERATE=ON
  cmake --build engine-build --config Release --target music -- -quiet CODE_SIGNING_ALLOWED=NO
@@ -46,3 +53,4 @@ codesign --verify --deep --strict "$app"
 zip -qry Mixer-iKoda.ipa Payload
 unzip -tq Mixer-iKoda.ipa
 shasum -a 256 Mixer-iKoda.ipa
+

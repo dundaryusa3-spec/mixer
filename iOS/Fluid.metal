@@ -155,7 +155,12 @@ fragment half4 liquid(Pixel inputPixel [[stage_in]],constant Controls& c [[buffe
     float a=pcm[1025u+2u*idx],b=pcm[1026u+2u*idx];
     float dist=max(.727f-.026f*b-uv.y,uv.y-.727f+.026f*a);
     color+=rim*(1-smoothstep(.0004f,.002f,max(0.f,dist)))*(.2f+.6f*c.band.y);
-    if(c.theme.z>1.5f) { color = float3(.98f,.985f,.99f) - saturate(color)*(.68f-.35f*accent); }
+    if(c.theme.z>1.5f) {
+        float magnitude=max(color.r,max(color.g,color.b));
+        float3 hue=saturate(color/max(.001f,magnitude));
+        float density=1.f-exp(-1.4f*magnitude);
+        color=mix(float3(.98f,.985f,.99f),.14f+.70f*hue,saturate(density));
+    }
     return half4(half3(saturate(color)),1);
 }
 
@@ -209,3 +214,4 @@ fragment half4 glow(Mesh p [[stage_in]],float2 uv [[point_coord]]) {
     float2 q=uv-.5f;
     return half4(half3(p.color.xyz),half(p.color.w*exp(-dot(q,q)*21.f)));
 }
+
