@@ -202,3 +202,9 @@ if 'func setMixerMorphEQ' not in (root/player).read_text():
             TransitionDSP.setEqualizer(saved.map(Float.init))
         }
         let item = AVPlayerItem(asset: asset)''')
+
+# MAX requests the highest available stream quality regardless of network class.
+if 'mixer.rage.max' not in (root/player).read_text():
+    s=(root/player).read_text()
+    s=s.replace('quality: streamQuality)', 'quality: UserDefaults.standard.bool(forKey:"mixer.rage.max") ? .high : streamQuality)')
+    (root/player).write_text(s)

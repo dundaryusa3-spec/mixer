@@ -85,7 +85,7 @@ nonisolated enum Engine {
     private let index = URL.applicationSupportDirectory.appending(path: "MixerSongs.json")
     init() {
         songs = (try? JSONDecoder().decode([Song].self, from: Data(contentsOf:index))) ?? []
-        if UserDefaults.standard.bool(forKey:"mixer.rage") {setRage()}
+        if UserDefaults.standard.bool(forKey:"mixer.rage.max") {setRageMax()} else if UserDefaults.standard.bool(forKey:"mixer.rage") {setRage()}
         refresh()
     }
     func refresh() {
@@ -167,6 +167,8 @@ nonisolated enum Engine {
     }
     func setPro(_ on:Bool) {
         options.rage=false
+        options.rageMax=false
+        UserDefaults.standard.set(false,forKey:"mixer.rage.max")
         UserDefaults.standard.set(false,forKey:"mixer.rage")
         options.shift=on ? 1:3
         options.topK=0;options.topP=0.9
@@ -208,6 +210,7 @@ nonisolated enum Engine {
         let prompt=style.trimmingCharacters(in:.whitespacesAndNewlines)
         var cfg=options
         if cfg.rage==true { cfg.steps=100;cfg.pro=true;cfg.model=cfg.stems ? "base":"sft" }
+        if cfg.rageMax==true { cfg.batch=max(3,cfg.batch);cfg.solver="dpm3m" }
         cfg.gridTiming=timing
         cfg.seconds=duration;cfg.output=format;cfg.tempo=bpm;cfg.plan=planning
         let work=URL.temporaryDirectory.appending(path:UUID().uuidString)
@@ -293,6 +296,7 @@ nonisolated struct MixOptions: Codable, Sendable {
     var morphY:Double?
     var gridTiming:String?
     var rage:Bool?
+    var rageMax:Bool?
     var direction:Direction?
     var morphZ:Double?
     var stereo:Double?
@@ -468,7 +472,7 @@ struct MixerStudio:View {
                     Section { serverSection }
                 }
             }
-            .navigationTitle(state.rage ? "RAGE Studio":"Studio")
+            .navigationTitle(state.rageMax ? "RAGE MAX":state.rage ? "RAGE Studio":"Studio")
             .tint(state.rage ? .red:.accentColor)
             .sheet(isPresented:$liked){LikedPicker(rage:state.rage){ url,song in state.useLiked(url,song,referenceOnly:state.importing=="reference") }}
             .toolbar {ToolbarItem(placement:.confirmationAction){ Button("Done"){dismiss()} }}

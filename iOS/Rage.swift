@@ -43,9 +43,20 @@ nonisolated struct MorphScene: Codable, Identifiable, Sendable {
 
 extension StudioState {
     var rage:Bool { options.rage == true }
+    var rageMax:Bool { options.rageMax == true }
+    func setRageMax(){
+        setRage()
+        options.rageMax=true
+        options.batch=3
+        options.solver="dpm3m"
+        planning=true
+        UserDefaults.standard.set(true,forKey:"mixer.rage.max")
+    }
     func setRage(){
         setPro(true)
         options.rage=true
+        options.rageMax=false
+        UserDefaults.standard.set(false,forKey:"mixer.rage.max")
         options.steps=100
         options.scale=5.5
         options.shift=1
@@ -73,17 +84,17 @@ struct PowerStrip:View {
     let studio:StudioState
     var body:some View {
         HStack(spacing:4) {
-            ForEach(0..<3,id:\.self){ i in
-                let selected=(studio.rage ? 2:studio.options.pro ? 1:0)==i
+            ForEach(0..<4,id:\.self){ i in
+                let selected=(studio.rageMax ? 3:studio.rage ? 2:studio.options.pro ? 1:0)==i
                 Button {
-                    if i==2 {studio.setRage()} else {studio.setPro(i==1)}
+                    withAnimation(.smooth(duration:0.55)) { if i==3 {studio.setRageMax()} else if i==2 {studio.setRage()} else {studio.setPro(i==1)} }
                 } label: {
-                    Label(["Standard","Pro","RAGE"][i],systemImage:["waveform","sparkles","flame.fill"][i])
+                    Label(["Standard","Pro","RAGE","MAX"][i],systemImage:["waveform","sparkles","flame.fill","bolt.fill"][i])
                         .font(.system(size:12,weight:.bold,design:.rounded))
                         .frame(maxWidth:.infinity,minHeight:42)
                         .foregroundStyle(selected ? Color.white:Color.secondary)
-                        .background(selected ? (i==2 ? Color(red:0.79,green:0.02,blue:0.09):Color.teal.opacity(0.72)) : Color.clear,in:Capsule())
-                        .shadow(color:selected && i==2 ? .red.opacity(0.5):.clear,radius:8)
+                        .background(selected ? (i>=2 ? Color(red:0.79,green:0.02,blue:0.09):Color.teal.opacity(0.72)) : Color.clear,in:Capsule())
+                        .shadow(color:selected && i>=2 ? .red.opacity(0.5):.clear,radius:8)
                 }.buttonStyle(.plain)
             }
         }
