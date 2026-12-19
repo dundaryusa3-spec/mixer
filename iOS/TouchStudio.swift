@@ -30,7 +30,7 @@ struct TouchStudio: View {
     @State private var showScenes=false
     @State private var loaded=false
     @State private var lastPulse=0.0
-    private var accent:Color {studio.rage ? Color(red:1,green:0.19,blue:0.22) : (look ? Color(hue:x,saturation:0.65,brightness:1):.mint)}
+    private var accent:Color {studio.rageMax ? Color(red:0.24,green:0.38,blue:1) : studio.rage ? Color(red:1,green:0.19,blue:0.22) : (look ? Color(hue:x,saturation:0.65,brightness:1):.mint)}
     @State private var second = ""
     @State private var panel = 0
     @State private var importing = false
@@ -51,7 +51,7 @@ struct TouchStudio: View {
     var body: some View {
         VStack(spacing:12) {
             HStack {
-                Text(studio.rage ? "RAGE":"MIXER").tracking(4).font(.headline).foregroundStyle(accent).shadow(color:accent,radius:studio.rage ? 9:0)
+                Text(studio.rageMax ? "RAGE MAX":studio.rage ? "RAGE":"MIXER").contentTransition(.opacity).tracking(4).font(.headline).foregroundStyle(accent).shadow(color:accent,radius:studio.rage ? 9:0)
                 Spacer()
                 key("","slider.horizontal.3"){ sync();stop(); details=true }.disabled(processing)
                 key("","xmark"){ stop(); dismiss() }

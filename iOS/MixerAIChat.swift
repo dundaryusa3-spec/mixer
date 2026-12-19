@@ -171,6 +171,18 @@ struct MixerAIChat: View {
     private func execute(_ text:String) async {
         let q=normalized(text)
         func has(_ phrases:[String])->Bool { phrases.contains { q.contains($0) } }
+        if ["rage max","enable rage max","rage max ac","rage max moduna gec","rage max mode","rage","enable rage","rage ac","rage moduna gec","pro","pro mode","pro modu","pro moduna gec","standard","standard mode","standart","standart moduna gec"].contains(q) {
+            let studio=StudioState.shared
+            guard !studio.busy else {append("A generation is running. Change mode when it finishes.");return}
+            withAnimation(.easeInOut(duration:0.95)) {
+                if q.contains("rage max") { studio.setRageMax() }
+                else if q.contains("rage") { studio.setRage() }
+                else { studio.setPro(q.contains("pro")) }
+            }
+            player.setMixerMastering(mastering)
+            append("Mode changed to " + (studio.rageMax ? "RAGE MAX" : studio.rage ? "RAGE" : studio.options.pro ? "PRO" : "STANDARD") + ".")
+            return
+        }
         if ["pause","stop","pause music","dur","durdur","muzigi durdur"].contains(q) { player.pause(from:"Mixer AI"); append("Playback paused."); return }
         if ["resume","continue","devam et","muzige devam et"].contains(q) { player.resume(); append("Playback resumed."); return }
         if ["next","next song","sonraki sarki","sarkiyi gec","sonraki"].contains(q) { player.next(); append("Moving to the next track."); return }
