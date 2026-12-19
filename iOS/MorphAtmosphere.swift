@@ -53,7 +53,7 @@ struct MorphAtmosphere: View {
         let hue: Float = rage ? 0.994 : normalized(x)
         return MAFSettings(
             appearance: SIMD4(hue, normalized(y), normalized(z), normalized(width)),
-            display: SIMD4(rage ? 1 : 0, overlay ? 1 : 0, overlay ? attenuate : 1, Float(tempo / 60)),
+            display: SIMD4(rage ? 1 : 0, overlay ? 1 : 0, overlay ? attenuate : (scheme == .light && !rage ? -1 : 1), Float(tempo / 60)),
             playing: playing, epoch: epoch, still: reduceMotion, audioEnergy: audioEnergy
         )
     }
@@ -62,7 +62,7 @@ struct MorphAtmosphere: View {
         ZStack {
             if !overlay {
                 LinearGradient(colors: rage ? [Color(red:0.16,green:0.003,blue:0.018), .black] :
-                                [Color(red:0.036,green:0.079,blue:0.095), .black],
+                                (scheme == .light ? [Color(red:0.91,green:0.97,blue:0.98), .white] : [Color(red:0.036,green:0.079,blue:0.095), .black]),
                                startPoint:.topLeading, endPoint:.bottomTrailing)
             }
             if shown { MAFSurface(settings: parameters) }
@@ -296,6 +296,10 @@ private nonisolated final class MAFPipeline: @unchecked Sendable {
         }
         float vignette=0.3f+0.7f*smoothstep(0.08f,0.47f,abs(uv.x-0.5f));
         float3 black=mix(float3(0.024f,0.025f,0.043f),float3(0.029f,0.004f,0.011f),rage);
+        if(flags.z<0.0f) {
+            float3 paper=float3(0.96f,0.98f,0.99f);
+            return half4(half3(saturate(paper-light*vignette*0.28f-deep*0.025f*folded)),1.0h);
+        }
         return half4(half3(saturate(black+light*vignette+deep*0.028f*folded)),1.0h);
     }
     """

@@ -91,7 +91,7 @@ struct TouchStudio: View {
         }
         .padding(.horizontal,16).padding(.top,12)
         .background(MorphAtmosphere(rage:studio.rage,active:look,x:x,y:y,z:z,width:width,bpm:Double(studio.bpm>0 ? studio.bpm:135),playing:running,haptics:haptic,overlay:false).ignoresSafeArea())
-        .preferredColorScheme(.dark).tint(accent)
+        .preferredColorScheme(studio.rage ? .dark : nil).tint(accent)
         .animation(.smooth(duration:0.55),value:studio.rage)
         .animation(.smooth(duration:0.55),value:panel)
         .sheet(isPresented:$details,onDismiss:{readSettings()}){MixerStudio(showTracks:false)}
@@ -177,7 +177,7 @@ struct TouchStudio: View {
         let f=(value.wrappedValue-limits.lowerBound)/(limits.upperBound-limits.lowerBound)
         return VStack {
             ZStack {
-                Circle().stroke(.white.opacity(0.1),lineWidth:4)
+                Circle().stroke(.primary.opacity(0.1),lineWidth:4)
                 Circle().trim(from:0,to:CGFloat(f*0.8)).stroke(accent,style:StrokeStyle(lineWidth:4,lineCap:.round)).rotationEffect(.degrees(126))
                 Text(String(format:"%.1f",value.wrappedValue)).font(.caption.monospacedDigit())
             }.frame(width:55,height:55).contentShape(Circle())
