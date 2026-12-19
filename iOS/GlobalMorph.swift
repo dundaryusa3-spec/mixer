@@ -59,6 +59,30 @@ struct MixerRootLook: ViewModifier {
     }
 }
 
+private struct PlayerBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if scheme == .dark {
+            ZStack {
+                Color(white: 0.035)
+                Canvas { context, size in
+                    let w = size.width
+                    let h = size.height
+                    context.addFilter(.blur(radius: min(w, h) * 0.17))
+                    let upper = CGRect(x: -0.28 * w, y: 0.02 * h, width: 0.92 * w, height: 0.42 * h)
+                    let lower = CGRect(x: 0.54 * w, y: 0.49 * h, width: 0.82 * w, height: 0.36 * h)
+                    context.fill(Path(ellipseIn: upper), with: .color(Color(white: 0.24)))
+                    context.fill(Path(ellipseIn: lower), with: .color(Color(white: 0.19)))
+                }
+            }
+            .clipped()
+        } else {
+            MixerFrost()
+        }
+    }
+}
+
 struct MixerPlainPlayer: View {
     @Environment(\.scenePhase) private var scene
     @State private var pulse = 0
@@ -69,9 +93,10 @@ struct MixerPlainPlayer: View {
     }
 
     var body: some View {
-        MixerFrost()
+        PlayerBackdrop()
             .ignoresSafeArea()
             .allowsHitTesting(false)
+            .accessibilityHidden(true)
             .task(id: tempo) {
                 let rate = tempo
                 guard rate > 0 else { return }
