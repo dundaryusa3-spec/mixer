@@ -1,7 +1,6 @@
 #if os(iOS)
 import Foundation
 import SwiftUI
-import KodaCore
 import UIKit
 #if canImport(UIKit.UIGestureRecognizerSubclass)
 import UIKit.UIGestureRecognizerSubclass
@@ -24,11 +23,11 @@ struct FluidPad: View {
     @Binding var width: Double
     let rage, appearance, playback: Bool
     let sampleRate: Double
-    let playerSource: Player?
+    let playerSource: (() -> [Float])?
     init(device: StudioDevice, x: Binding<Double>, y: Binding<Double>,
          z: Binding<Double> = .constant(0.5), width: Binding<Double> = .constant(0.5),
          rage: Bool = false, appearance: Bool = false, playback: Bool = false,
-         sampleRate: Double = 48_000, playerSource: Player? = nil) {
+         sampleRate: Double = 48_000, playerSource: (() -> [Float])? = nil) {
         self.device = device
         _x = x
         _y = y
@@ -102,7 +101,7 @@ private struct MetalPadSurface: UIViewRepresentable {
     let value: SIMD4<Float>
     let rage,appearance,playback: Bool
     let rate: Double
-    let playerSource: Player?
+    let playerSource: (() -> [Float])?
     func makeUIView(context: Context) -> FluidDisplay {
         let display = FluidDisplay(frame:.zero,device:MTLCreateSystemDefaultDevice())
         display.playerSource = playerSource
@@ -231,7 +230,7 @@ private final class MagneticFeedback {
     private var engine: CHHapticEngine?
     private var last = -1.0
     private var cell = SIMD2<Int32>(-1,-1)
-    private var player: CHHapticPatternPlayer?
+    private var player: CHHapticPattern(() -> [Float])?
     func start() {
         guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
         do {
@@ -324,7 +323,7 @@ private struct FluidUniforms {
 }
 
 private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
-    var playerSource: Player?
+    var playerSource: (() -> [Float])?
     private var links: PadLinks?
     private let padGesture = PadGesture(target:nil,action:nil)
     private var rage = false, appearance = false, playback = false
@@ -573,7 +572,7 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
             ridges=min(ridges+1,gpu.rows.height)
         }
         if let playerSource {
-            let pcm = playerSource.mixerVisualPCM
+            let pcm = playerSource()
             if pcm.count == 3073 {
                 pcm.withUnsafeBufferPointer { src in
                     if let base = src.baseAddress { values.update(from:base,count:3073) }

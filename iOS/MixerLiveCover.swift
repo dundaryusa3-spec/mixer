@@ -1,4 +1,4 @@
-#if os(iOS)
+#if os(iOS) && canImport(KodaCore)
 import SwiftUI
 import KodaCore
 struct MixerLiveCover: View {
@@ -10,7 +10,7 @@ struct MixerLiveCover: View {
     @AppStorage("mixer.width") private var width = 0.5
     @State private var device = StudioDevice()
     var body: some View {
-        FluidPad(device:device,x:$x,y:$y,z:$z,width:$width,rage:rage,appearance:true,playback:true,playerSource:player)
+        FluidPad(device:device,x:$x,y:$y,z:$z,width:$width,rage:rage,appearance:true,playback:true,playerSource:{ player.mixerVisualPCM })
             .aspectRatio(1,contentMode:.fit)
     }
 }
