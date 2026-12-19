@@ -33,7 +33,7 @@ static BOOL valid(NSURL *url, NSDictionary *item){
 @implementation Phone
 -(void)viewDidLoad{
     [super viewDidLoad];
-    self.view.backgroundColor=UIColor.blackColor;
+    self.overrideUserInterfaceStyle=UIUserInterfaceStyleLight; self.view.backgroundColor=[UIColor colorWithRed:1 green:0.953 blue:0.953 alpha:1];
     self.site=directory(NSApplicationSupportDirectory,@"Player");
     self.models=directory(NSApplicationSupportDirectory,@"Models");
     [self.models setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nullptr];
@@ -115,7 +115,7 @@ static BOOL valid(NSURL *url, NSDictionary *item){
     if(![uuid isKindOfClass:NSString.class]||![[NSUUID alloc]initWithUUIDString:uuid]||![@[@"wav",@"mp3"] containsObject:ext]){reply(nil,@"Invalid track");return;}
     NSString *name=[uuid stringByAppendingPathExtension:ext];
     NSURL *out=[self.tracks URLByAppendingPathComponent:name], *local=[self.site URLByAppendingPathComponent:name];
-    if(body[@"remove"]){[fm() removeItemAtURL:out error:nullptr];[fm() removeItemAtURL:local error:nullptr];reply(@YES,nil);return;}
+    if(body[@"remove"]){for(NSURL *url in @[out,local]){if([fm() fileExistsAtPath:url.path] && ![fm() removeItemAtURL:url error:nullptr]){reply(nil,@"Cannot remove audio");return;}}reply(@YES,nil);return;}
     for(NSDictionary *file in self.files)if(![fm() fileExistsAtPath:[self.models URLByAppendingPathComponent:file[@"name"]].path]){
         reply(nil,@"Download models first");[self prepare:0];return;
     }
