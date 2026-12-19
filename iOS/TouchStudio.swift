@@ -43,7 +43,7 @@ struct TouchStudio: View {
     @State private var pan = Array(repeating:0.0,count:4)
     @State private var send = Array(repeating:0.0,count:4)
     @State private var epoch = 0
-    private let labels = ["Shape","Edit","Lyrics","Voice","Mix"]
+    private let labels = ["Shape","Edit","Lyrics","Mix"]
     private let tracks = ["Vocal","Bass","Drums","Other"]
 
     var body: some View {
@@ -51,20 +51,20 @@ struct TouchStudio: View {
             HStack {
                 Text(studio.rage ? "RAGE":"MIXER").tracking(4).font(.headline).foregroundStyle(accent).shadow(color:accent,radius:studio.rage ? 9:0)
                 Spacer()
-                key("Pro tools","dial.high"){ sync();stop(); if panel==3 {panel=0};details=true }.disabled(processing)
+                key("Pro tools","dial.high"){ sync();stop(); details=true }.disabled(processing)
                 key("","xmark"){ stop(); dismiss() }
             }
             HStack(spacing:0) {
                 ForEach(labels.indices,id:\.self) { i in
                     Text(labels[i]).frame(maxWidth:.infinity).padding(.vertical,12)
                         .background(panel==i ? accent.opacity(0.23) : Color.clear,in:Capsule())
-                        .contentShape(Rectangle()).onTapGesture { if i==3 {stop();player.pause()};panel=i }
+                        .contentShape(Rectangle()).onTapGesture { withAnimation(.smooth(duration:0.55)){panel=i} }
                         .accessibilityAddTraits(.isButton)
                 }
             }.font(.caption.bold()).background(.thinMaterial,in:Capsule())
             ScrollView {
                 VStack(spacing:16) {
-                    if panel != 3 {
+                    if true {
                         ScrollView(.horizontal,showsIndicators:false) {
                           HStack {
                             key("Liked Songs","heart.fill"){stop();player.pause();liked=true}
@@ -92,6 +92,8 @@ struct TouchStudio: View {
         .padding(.horizontal,16).padding(.top,12)
         .background(MorphAtmosphere(rage:studio.rage,active:look,x:x,y:y,z:z,width:width,bpm:Double(studio.bpm>0 ? studio.bpm:135),playing:running,haptics:haptic,overlay:false).ignoresSafeArea())
         .preferredColorScheme(.dark).tint(accent)
+        .animation(.smooth(duration:0.55),value:studio.rage)
+        .animation(.smooth(duration:0.55),value:panel)
         .sheet(isPresented:$details,onDismiss:{readSettings()}){MixerStudio(showTracks:false)}
         .sheet(isPresented:$liked){ LikedPicker(rage:studio.rage){url,song in studio.useLiked(url,song)} }
         .alert("Save scene",isPresented:$nameSheet){
@@ -140,15 +142,6 @@ struct TouchStudio: View {
             BeatGrid(lyrics:$s.lyrics,bpm:$s.bpm,timing:$s.timing)
             key("Use beat guide","metronome"){guide(false)}.disabled(studio.busy || processing)
             if studio.source != nil {key("Mix grid with source","waveform"){guide(true)}.disabled(studio.busy || processing)}
-        case 3:
-            HumCapture { url,bpm,tag in
-                studio.loadGuide(url)
-                if bpm>0 {studio.bpm=bpm}
-                studio.style += " "+tag
-            }.disabled(studio.busy || processing)
-            if studio.options.mode=="cover-nofsq",studio.source != nil {
-                key("Produce from guide","sparkles"){panel=0}
-            }
         default:
             console
         }
@@ -204,13 +197,8 @@ struct TouchStudio: View {
             if studio.rage {
                 Text("1.7B   /   100 STEPS   /   32F WAV").tracking(1.6).font(.caption2.monospaced().bold()).foregroundStyle(accent)
             }
-            FluidPad(device:device,x:$x,y:$y,z:$z,width:$width,rage:studio.rage,appearance:look,playback:replaying)
+            FluidPad(device:device,x:$x,y:$y,z:$z,width:$width,rage:studio.rage,appearance:look,playback:running)
                 .frame(height:300)
-            MorphConsole(lane:$lane,x:$x,y:$y,z:$z,width:$width,recording:$recording,replaying:$replaying,
-                         rage:studio.rage,canExport:studio.source != nil && !processing && !studio.busy,
-                         onExport:{bounce()},onStart:{if studio.source != nil {play()}})
-                .disabled(studio.busy || processing)
-            if let file=baked { ShareLink(item:file){Label("Export motion WAV",systemImage:"square.and.arrow.up")} }
             generator.disabled(processing || studio.busy || recording || replaying)
         }
     }
@@ -230,7 +218,7 @@ struct TouchStudio: View {
             key(studio.actionTitle,"waveform.badge.plus"){stop();player.pause();sync();studio.run()}
                 .frame(maxWidth:.infinity).background(accent.opacity(0.23),in:Capsule())
             HStack(spacing:6) {
-                key("AI",direct ? "checkmark.circle.fill":"sparkles"){direct.toggle()}
+                key("AI",direct ? "checkmark.circle.fill":"sparkles"){withAnimation(.smooth(duration:0.55)){direct.toggle()}}
                 key("Look",look ? "checkmark.circle.fill":"paintpalette"){look.toggle()}
                 key("Beat",haptic ? "checkmark.circle.fill":"hand.tap"){haptic.toggle()}
             }
@@ -283,7 +271,7 @@ struct TouchStudio: View {
         studio.options.morphCaption=second
         studio.options.morphX=x;studio.options.morphY=y;studio.options.morphZ=z;studio.options.stereo=width
         studio.options.direction=direct ? direction:nil
-        studio.options.motion=lane.duration>0 ? lane:nil
+        studio.options.motion=nil
         studio.options.output=studio.format;studio.options.plan=studio.planning
         publish()
     }

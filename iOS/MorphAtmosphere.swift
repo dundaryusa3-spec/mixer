@@ -17,6 +17,7 @@ struct MorphAtmosphere: View {
     let playing: Bool
     let haptics: Bool
     let overlay: Bool
+    let audioEnergy: Float?
 
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -27,7 +28,7 @@ struct MorphAtmosphere: View {
     @State private var pulse = 0
 
     init(rage: Bool, active: Bool, x: Double, y: Double, z: Double, width: Double,
-         bpm: Double, playing: Bool, haptics: Bool, overlay: Bool) {
+         bpm: Double, playing: Bool, haptics: Bool, overlay: Bool, audioEnergy: Float? = nil) {
         self.rage = rage
         self.active = active
         self.x = x
@@ -38,6 +39,7 @@ struct MorphAtmosphere: View {
         self.playing = playing
         self.haptics = haptics
         self.overlay = overlay
+        self.audioEnergy = audioEnergy
     }
 
     private var tempo: Double { bpm.isFinite && bpm > 0 ? min(260, max(30, bpm)) : 120 }
@@ -52,7 +54,7 @@ struct MorphAtmosphere: View {
         return MAFSettings(
             appearance: SIMD4(hue, normalized(y), normalized(z), normalized(width)),
             display: SIMD4(rage ? 1 : 0, overlay ? 1 : 0, overlay ? attenuate : 1, Float(tempo / 60)),
-            playing: playing, epoch: epoch, still: reduceMotion
+            playing: playing, epoch: epoch, still: reduceMotion, audioEnergy: audioEnergy
         )
     }
 
@@ -94,6 +96,7 @@ private struct MAFSettings {
     var playing: Bool
     var epoch: Double
     var still: Bool
+    var audioEnergy: Float?
 }
 
 private struct MAFSurface: UIViewRepresentable {
@@ -187,7 +190,7 @@ private final class MAFView: MTKView, @preconcurrency MTKViewDelegate {
         let now = CACurrentMediaTime()
         let motion: Float = settings.still ? 0 : Float(now-born)
         let phase = (max(0,now-settings.epoch) * Double(settings.display.w)).truncatingRemainder(dividingBy:1)
-        let beat: Float = settings.playing && !settings.still ? Float(exp(-6.5*phase)) : 0
+        let beat: Float = settings.playing && !settings.still ? (settings.audioEnergy.map { min(1,max(0,$0*4)) } ?? Float(exp(-6.5*phase))) : 0
         var a = settings.appearance
         var b = settings.display
         var c = SIMD4<Float>(motion,beat,Float(drawableSize.width),Float(drawableSize.height))
@@ -258,7 +261,7 @@ private nonisolated final class MAFPipeline: @unchecked Sendable {
                              constant float4 &clockData [[buffer(2)]]) {
         float2 uv = position.xy/clockData.zw;
         float2 edge = min(uv,1.0f-uv);
-        float spread=0.085f+0.21f*look.w;
+        float spread=0.16f+0.20f*look.w+0.22f*clockData.y;
         float fall=min(edge.x,edge.y*1.42f);
         float fringe=1.0f-smoothstep(0.0f,spread,fall);
         bool overlay=flags.y>0.5f;
@@ -266,7 +269,7 @@ private nonisolated final class MAFPipeline: @unchecked Sendable {
         float rage=flags.x;
         float intensity=mix(0.19f,0.83f,look.y)+0.24f*rage;
         float t=clockData.x*(0.095f+0.31f*look.z);
-        float pulse=clockData.y*(0.05f+0.16f*look.z);
+        float pulse=clockData.y*(0.25f+0.16f*look.z);
         float2 p=(uv-0.5f)*float2(3.15f,3.15f*clockData.w/clockData.z);
         p.y+=0.4f*t;
         float a=grain(p+float2(0.22f*t,2.3f));
@@ -276,7 +279,7 @@ private nonisolated final class MAFPipeline: @unchecked Sendable {
         float side=uv.x<0.5f?1.0f:-1.0f;
         float flow=sin(uv.y*6.6f+side*1.45f+t+folded*4.0f);
         float ribbon=edge.x/spread - 0.22f - 0.22f*flow - 1.5f*(folded-0.49f) - pulse*0.45f;
-        float thin=exp(-abs(ribbon)*44.0f)+0.42f*exp(-abs(ribbon+0.08f*sin(9.3f*b+t))*79.0f);
+        float thin=exp(-ribbon*ribbon*14.0f);
         float smoke=exp(-ribbon*ribbon*3.0f)*(0.42f+0.58f*b);
         float rim=exp(-edge.x*(6.4f-2.8f*look.w))*(0.4f+0.9f*folded);
         float spark=ember(float2(uv.x,uv.y*clockData.w/clockData.z),t*1.9f);

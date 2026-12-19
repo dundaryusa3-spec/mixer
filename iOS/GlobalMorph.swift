@@ -13,7 +13,7 @@ private struct MixerLook: DynamicProperty {
     @AppStorage("mixer.bpm") var bpm = 135.0
     @AppStorage("mixer.haptic") var haptics = false
 
-    var active: Bool { rage || enabled }
+    var active: Bool { true }
     var tempo: Double { bpm.isFinite && bpm > 0 ? min(260, max(30, bpm)) : 120 }
     var glow: Double { y.isFinite ? min(1, max(0, y)) : 0.5 }
     var force: Double { z.isFinite ? min(1, max(0, z)) : 0 }
@@ -56,12 +56,14 @@ struct MixerPlayerAtmosphere: View {
 
     var body: some View {
         if look.active {
-            MorphAtmosphere(rage: look.rage, active: look.enabled,
+            TimelineView(.animation(minimumInterval:1.0/30,paused:!playback.audible)) { _ in
+            MorphAtmosphere(rage: look.rage, active: true,
                             x: look.x, y: look.y, z: look.z, width: look.width,
                             bpm: look.tempo, playing: playback.audible,
-                            haptics: look.haptics, overlay: overlay)
+                            haptics: look.haptics, overlay: overlay, audioEnergy: playback.player.mixerSpectrum.x)
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
+            }
         }
     }
 }
@@ -85,28 +87,10 @@ struct MixerCoverLook: ViewModifier {
     init(expanded: Bool) { self.expanded = expanded }
 
     func body(content: Content) -> some View {
-        let lit = expanded && look.active
-        let running = lit && scene == .active && !reduceMotion && playback.audible
-        let color = look.accent
-        let strength = 0.009 + 0.012 * look.force + (look.rage ? 0.01 : 0)
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !running)) { tick in
-            let cycles = max(0, tick.date.timeIntervalSince(start)) * look.tempo / 60
-            let phase = cycles.truncatingRemainder(dividingBy: 1)
-            let beat = running ? exp(-6.5 * phase) * (1 - exp(-75 * phase)) : 0
-            let drift = running ? sin(.pi * cycles / 4) : 0
-            let alpha = lit ? 0.15 + 0.33 * look.glow + 0.24 * beat : 0
-            content
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(color.opacity(alpha), lineWidth: 1 + beat)
-                        .allowsHitTesting(false)
-                }
-                .shadow(color: color.opacity(alpha), radius: lit ? 9 + 18 * look.spread + 8 * beat : 0)
-                .scaleEffect(1 + strength * beat)
-                .rotation3DEffect(.degrees(drift * look.spread * 2.4), axis: (x: 0.35, y: 1, z: 0))
-        }
-        .onChange(of: running) { _, _ in start = Date() }
-        .onChange(of: look.tempo) { _, _ in start = Date() }
+        if expanded {
+            MixerLiveCover()
+                .clipShape(RoundedRectangle(cornerRadius:18))
+        } else { content }
     }
 }
 #endif

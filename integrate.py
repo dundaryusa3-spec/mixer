@@ -103,3 +103,38 @@ if 'MixerCoverLook(' not in (root/now).read_text():
             .modifier(MixerCoverLook(expanded: big && !showsMotionArt))
             #endif
 '''+cover)
+
+# Live player spectrum: reuse the existing AVPlayer processing tap.
+player='KodaCore/Sources/KodaCore/Playback/Player.swift'
+if 'public var mixerSpectrum' not in (root/player).read_text():
+    edit(player,'private var usesChannels: Bool { autoMix || equalizer != .off }','private var usesChannels: Bool { true }')
+    edit(player,'    private func giveLoadedSongsChannels() {','''    public var mixerSpectrum: SIMD3<Float> {
+        guard wantsToPlay, !isBuffering, let item = avPlayer.currentItem,
+              let channel = TransitionDSP.of(item) else { return .zero }
+        return channel.meter.spectrum
+    }
+    private func giveLoadedSongsChannels() {''')
+dsp='KodaCore/Sources/KodaCore/Playback/AutoMix/TransitionDSP.swift'
+if 'var spectrum = SIMD3' not in (root/dsp).read_text():
+    edit(dsp,'        var peak: Float = 0','        var spectrum = SIMD3<Float>.zero\n        var peak: Float = 0')
+    edit(dsp,'    private var equalizerVersion = -1','    private var visualLow: Float = 0\n    private var visualMid: Float = 0\n    private var equalizerVersion = -1')
+    edit(dsp,'        let meter = Meter(peak: peak,','''        var energy = SIMD3<Float>.zero
+        var count = 0
+        let low = Float(1 - exp(-2 * Double.pi * 120 / sampleRate))
+        let mid = Float(1 - exp(-2 * Double.pi * 2500 / sampleRate))
+        if let buffer = buffers.first, let data = buffer.mData?.assumingMemoryBound(to: Float.self) {
+            let stride = max(1, Int(buffer.mNumberChannels))
+            let n = min(frames, Int(buffer.mDataByteSize) / (4 * stride))
+            for j in 0..<n {
+                let x = data[j * stride]
+                visualLow += low * (x - visualLow)
+                visualMid += mid * (x - visualMid)
+                let v = SIMD3(visualLow, visualMid - visualLow, x - visualMid)
+                energy += v * v
+                count += 1
+            }
+        }
+        let spectrum = SIMD3<Float>(sqrt(energy.x / Float(max(1,count))), sqrt(energy.y / Float(max(1,count))), sqrt(energy.z / Float(max(1,count))))
+        let meter = Meter(spectrum: spectrum, peak: peak,''')
+if 'private var showsMotionArt: Bool { false }' not in (root/now).read_text():
+    edit(now,'private var showsMotionArt: Bool { hasTallArt && (isWide || panel == .artwork) }','private var showsMotionArt: Bool { false }')
