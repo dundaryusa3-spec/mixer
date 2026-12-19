@@ -11,14 +11,12 @@ struct RageMaxButton: View {
     @AppStorage("mixer.rage.max") private var enabled = false
     @State private var open = false
     var body: some View {
-        if enabled {
-            Button { open = true } label: {
+        Button { open = true } label: {
                 Image(systemName: "sparkles")
-                    .foregroundStyle(LinearGradient(colors: [.red,.blue], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .accessibilityLabel("Rage MAX " + section)
+                    .foregroundStyle(LinearGradient(colors: enabled ? [.red,.blue] : [.teal,.blue], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .accessibilityLabel("Mixer AI " + section)
             }
-            .sheet(isPresented: $open) { RageMaxHub(section: section) }
-        }
+            .fullScreenCover(isPresented: $open) { MixerAIChat(section: section) }
     }
 }
 

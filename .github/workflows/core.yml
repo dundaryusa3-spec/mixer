@@ -31,9 +31,14 @@ jobs:
         run: |
           clang++ -std=c++20 -O2 Kernel/Surgical.cpp Tests/surgical.cpp -o "$RUNNER_TEMP/surgical"
           "$RUNNER_TEMP/surgical"
+      - name: Verify smooth mode retargeting
+        run: |
+          swiftc -swift-version 6 -parse-as-library iOS/MixerModeTween.swift Tests/mode_tween.swift -o "$RUNNER_TEMP/mode-tween"
+          "$RUNNER_TEMP/mode-tween"
       - name: Validate iOS 26 hardware modules
         run: |
           xcrun --sdk iphoneos swiftc -whole-module-optimization -typecheck -parse-as-library -swift-version 6 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault -strict-concurrency=complete -target arm64-apple-ios26.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -import-objc-header Mixer.h $(find iOS -name '*.swift' ! -name 'TouchStudio.swift' ! -name 'Surgery.swift' ! -name 'LikedPicker.swift' ! -name 'GlobalMorph.swift' ! -name 'Rage.swift')
       - name: Check MSL where the offline compiler is installed
         run: |
           if xcrun --sdk iphoneos metal -v 2>/dev/null; then xcrun --sdk iphoneos metal -c iOS/Fluid.metal -o "$RUNNER_TEMP/Fluid.air" && echo "MSL compiled"; else echo "Offline Metal compiler unavailable"; fi
+

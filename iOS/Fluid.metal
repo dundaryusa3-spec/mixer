@@ -65,15 +65,14 @@ float3 wheel(float hue) {
 }
 
 float3 pigment(constant Controls& c, float across) {
-    if (c.morph.z>1.5f) return mix(float3(.95f,.025f,.07f),float3(.025f,.32f,1.f),smoothstep(.15f,.85f,across));
-    if (c.morph.z>.5f)
-        return mix(float3(.88f,.012f,.076f),float3(1.f,.23f,.052f),across);
+    float3 normal=mix(float3(.39f,.17f,.94f),float3(.021f,.85f,.91f),across);
     if (c.morph.w>.5f) {
         float offset=(across-.5f)*(.044f+.21f*c.morph.y);
-        float3 chroma=wheel(c.theme.x+offset);
-        return mix(chroma,float3(1.f),.08f+.22f*c.theme.y);
+        normal=mix(wheel(c.theme.x+offset),float3(1.f),.08f+.22f*c.theme.y);
     }
-    return mix(float3(.39f,.17f,.94f),float3(.021f,.85f,.91f),across);
+    float3 red=mix(float3(.88f,.012f,.076f),float3(1.f,.23f,.052f),across);
+    float3 dual=mix(float3(.95f,.025f,.07f),float3(.025f,.32f,1.f),smoothstep(.15f,.85f,across));
+    return mix(mix(normal,red,saturate(c.morph.z)),dual,saturate(c.morph.z-1.f));
 }
 
 fragment half4 liquid(Pixel inputPixel [[stage_in]],constant Controls& c [[buffer(0)]],
@@ -83,7 +82,7 @@ fragment half4 liquid(Pixel inputPixel [[stage_in]],constant Controls& c [[buffe
     float2 uv=inputPixel.uv;
     float power=c.morph.x, spread=c.morph.y;
     float t=c.band.w*.44f;
-    bool rage=c.morph.z>.5f;
+    float rage=saturate(c.morph.z);
     float glass=c.morph.w>.5f ? c.theme.y : .48f;
     float2 d=1.f/float2(field.get_width(),field.get_height());
     float2 pressure=float2(field.sample(sam,uv+float2(d.x,0)).r-field.sample(sam,uv-float2(d.x,0)).r,
@@ -100,8 +99,8 @@ fragment half4 liquid(Pixel inputPixel [[stage_in]],constant Controls& c [[buffe
     float spin=(.28f+.40f*c.band.y)*exp(-dot(vort,vort)*7.f);
     p+=(warp*float2(.043f+.085f*c.band.x,.036f+.070f*c.band.y)+float2(-vort.y,vort.x)*spin)*c.screen.w;
     float3 accent=pigment(c,.5f);
-    float3 color;
-    if (rage) {
+    float3 plasmaColor=float3(0.f),normalColor=float3(0.f);
+    if (rage>0.f) {
         // Warped counter-moving fronts create bright filaments within dark plasma.
         float v=c.band.w*1.21f+.19f*c.band.x;
         float2 plasma=(p-float2(.5f,.388f))*float2(1.23f-spread*.53f,1.f);
@@ -114,26 +113,28 @@ fragment half4 liquid(Pixel inputPixel [[stage_in]],constant Controls& c [[buffe
         float flare=exp(-abs(wave)*10.f)*(.5f+.5f*filament);
         float filamentGlow=exp(-abs(filament+.11f*wave)*19.f);
         float drive=.72f+.5f*power+.47f*c.band.x+.23f*c.band.y;
-        color=float3(.018f,.003f,.009f);
-        color+=float3(.79f,.003f,.032f)*plasmaCore*drive*(.43f+.34f*bend*bend);
-        color+=plasmaCore*drive*(float3(1.f,.034f,.015f)*flare*1.65f
+        plasmaColor=float3(.018f,.003f,.009f);
+        plasmaColor+=float3(.79f,.003f,.032f)*plasmaCore*drive*(.43f+.34f*bend*bend);
+        plasmaColor+=plasmaCore*drive*(float3(1.f,.034f,.015f)*flare*1.65f
                            +float3(1.f,.184f,.053f)*filamentGlow*(.73f+c.band.z*.56f));
-        color+=float3(1.f,.35f,.18f)*exp(-radius*174.f)*(.18f+.49f*power);
-        color+=float3(.06f,.002f,.006f)*pane*(.5f+glass);
-    } else {
+        plasmaColor+=float3(1.f,.35f,.18f)*exp(-radius*174.f)*(.18f+.49f*power);
+        plasmaColor+=float3(.06f,.002f,.006f)*pane*(.5f+glass);
+    }
+    if(rage<1.f) {
         float crest=p.y-.363f-(.082f+.067f*power)*sin((7.f-2.f*spread)*p.x+t)
                     -.056f*cos(12.f*p.x-1.65f*t);
         float flux=exp(-abs(crest)*(6.4f-2.f*c.band.y-2.f*spread));
         float3 tint=pigment(c,smoothstep(.14f,.85f,p.x-.14f*sin(t)));
         float3 base=c.morph.w>.5f ? float3(.011f)+accent*(.026f+.078f*glass) : float3(.014f,.024f,.064f);
-        color=base+tint*(.12f+c.band.x*.34f+.10f*power)*flux;
+        normalColor=base+tint*(.12f+c.band.x*.34f+.10f*power)*flux;
         float ribbon=pow(max(0.f,cos((32.f+12.f*power)*crest+4.f*p.x+t)),10.f);
-        color+=tint*(.12f+.24f*c.band.z)*ribbon*flux;
-        color+=tint*(.08f+.11f*power)*exp(-abs(crest+.081f*sin(t+9.f*p.x))*80.f);
-        color+=pane*(color*(.08f+.21f*glass)+(.013f+.073f*glass)*(.64f+.36f*accent));
+        normalColor+=tint*(.12f+.24f*c.band.z)*ribbon*flux;
+        normalColor+=tint*(.08f+.11f*power)*exp(-abs(crest+.081f*sin(t+9.f*p.x))*80.f);
+        normalColor+=pane*(normalColor*(.08f+.21f*glass)+(.013f+.073f*glass)*(.64f+.36f*accent));
     }
-    if(c.morph.z>1.5f) { float b=smoothstep(.30f,.70f,uv.x+.10f*sin(t+uv.y*8.f)); color=mix(color,color.bgr*float3(.7f,1.5f,1.2f),b); }
-    float3 rim=mix(accent,float3(1.f),rage ? .09f : .43f);
+    float3 color=mix(normalColor,plasmaColor,rage);
+    if(c.morph.z>1.f) { float b=saturate(c.morph.z-1.f)*smoothstep(.30f,.70f,uv.x+.10f*sin(t+uv.y*8.f)); color=mix(color,color.bgr*float3(.7f,1.5f,1.2f),b); }
+    float3 rim=mix(accent,float3(1.f),mix(.43f,.09f,rage));
     color+=rim*exp(-abs(edge)*500.f)*(.18f+.32f*glass+.37f*max(0.f,-q.y+q.x));
     color+=max(0.f,dot(pressure,float2(-.5,.38)))*accent*c.screen.w;
     float2 grid=(uv-float2(.08,.14))/float2(.84,.50);
@@ -201,7 +202,8 @@ vertex Spark particle(uint id [[vertex_id]], device const float4* trail [[buffer
         float shine=sin(3.14159265f*rise)*(.65f+.35f*sin(5.f*c.band.w+seed));
         float radius=2.f+(4.f+7.f*c.morph.x+4.f*c.band.z)*fract(31.7f*seed);
         float3 warm=mix(float3(1.f,.04f,.012f),float3(1.f,.57f,.22f),randomPhase);
-        if(c.morph.z>1.5f && u>.5f) warm=float3(.08f,.4f,1.f);
+        warm=mix(warm,float3(.08f,.4f,1.f),saturate(c.morph.z-1.f)*smoothstep(.48f,.52f,u));
+        shine*=saturate(c.morph.z);
         return {float4(x*2.f-1.f,1.f-2.f*h,0.f,1.f),radius,float4(warm,shine)};
     }
     float4 a=trail[id/3u];

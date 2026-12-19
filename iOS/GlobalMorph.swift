@@ -42,6 +42,8 @@ struct MixerRootLook: ViewModifier {
     func body(content: Content) -> some View {
         content
             .tint(look.active ? look.accent : nil)
+            .animation(.easeInOut(duration:0.95),value:look.rage)
+            .animation(.easeInOut(duration:0.95),value:look.rageMax)
 
     }
 }

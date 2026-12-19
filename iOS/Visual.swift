@@ -55,11 +55,13 @@ struct FluidPad: View {
         MetalPadSurface(source: device, links: PadLinks(x:$x,y:$y,z:$z,width:$width),
                         value:coordinates, rage:rage, appearance:appearance, playback:playback, rate:sampleRate, playerSource:playerSource, light:scheme == .light, rageMax:rageMax)
             .id(ObjectIdentifier(device))
+            .animation(.easeInOut(duration:0.95),value:rage)
+            .animation(.easeInOut(duration:0.95),value:rageMax)
             .overlay(alignment: .top) {
                 HStack(spacing:7) {
                     Image(systemName:playback ? "play.fill" : (rage ? "flame.fill" : "waveform"))
                         .foregroundStyle(rage ? Color(red:1,green:0.26,blue:0.19) : Color.primary)
-                    Text(rageMax && rage ? "RAGE MAX" : rage ? "RAGE" : "MORPH").tracking(1.8)
+                    Text(rageMax && rage ? "RAGE MAX" : rage ? "RAGE" : "MORPH").tracking(1.8).contentTransition(.opacity)
                     Spacer(minLength:4)
                     Text(verbatim:readout)
                 }
@@ -353,6 +355,7 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
     private var previousTouch = SIMD2<Float>.zero
     private var previousTime = 0.0
     private var previousDraw = 0.0
+    private var modeTween = MixerModeTween()
     private var binHz: Float = 48_000/2048
     private var energy = SIMD3<Float>.zero
     private var sampleIndex: UInt64 = 0
@@ -601,12 +604,13 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
             let tau:Float = bands[i]>energy[i] ? 0.015:0.19
             energy[i]+=(bands[i]-energy[i])*(1-exp(-dt/tau))
         }
+        let modeBlend = modeTween.value(toward:rageMax && rage ? 2 : (rage ? 1 : 0),at:now,instant:reduced)
         var params = FluidUniforms(
             band:SIMD4(energy.x,energy.y,energy.z,reduced ? 0:age),
             pad:SIMD4(cursor.x,cursor.y,velocity.x*0.84,-velocity.y*0.5),
             history:SIMD4(Float(latestRow),Float(ridges),binHz,dt*60),
             screen:SIMD4(Float(drawableSize.width),Float(drawableSize.height),active || playback ? 1:0,reduced ? 0:1),
-            morph:SIMD4(intensity,stereo,rageMax && rage ? 2 : (rage ? 1:0),appearance ? 1:0),
+            morph:SIMD4(intensity,stereo,modeBlend,appearance ? 1:0),
             theme:SIMD4(target.x,target.y,light ? 2 : (playback ? 1:0),Float(trail.count*3)))
         let next=1-phase
         kernel.setComputePipelineState(gpu.step)
@@ -640,7 +644,7 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
         if !reduced {
             render.setRenderPipelineState(gpu.sparks)
             trail.withUnsafeBytes {render.setVertexBytes($0.baseAddress!,length:$0.count,index:0)}
-            render.drawPrimitives(type:.point,vertexStart:0,vertexCount:trail.count*3 + (rage ? 128 : 0))
+            render.drawPrimitives(type:.point,vertexStart:0,vertexCount:trail.count*3 + (modeBlend > 0.001 ? 128 : 0))
         }
         render.endEncoding()
         command.addCompletedHandler {_ in gate.signal()}

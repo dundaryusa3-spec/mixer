@@ -87,7 +87,7 @@ struct PowerStrip:View {
             ForEach(0..<4,id:\.self){ i in
                 let selected=(studio.rageMax ? 3:studio.rage ? 2:studio.options.pro ? 1:0)==i
                 Button {
-                    withAnimation(.smooth(duration:0.55)) { if i==3 {studio.setRageMax()} else if i==2 {studio.setRage()} else {studio.setPro(i==1)} }
+                    withAnimation(.easeInOut(duration:0.95)) { if i==3 {studio.setRageMax()} else if i==2 {studio.setRage()} else {studio.setPro(i==1)} }
                 } label: {
                     Label(["Standard","Pro","RAGE","MAX"][i],systemImage:["waveform","sparkles","flame.fill","bolt.fill"][i])
                         .font(.system(size:12,weight:.bold,design:.rounded))
@@ -99,6 +99,9 @@ struct PowerStrip:View {
             }
         }
         .padding(4).background(.ultraThinMaterial,in:Capsule())
+        .animation(.easeInOut(duration:0.95),value:studio.rageMax)
+        .animation(.easeInOut(duration:0.95),value:studio.rage)
+        .animation(.easeInOut(duration:0.95),value:studio.options.pro)
         .sensoryFeedback(.impact(weight:.heavy),trigger:studio.rage)
         .disabled(studio.busy)
     }
@@ -115,3 +118,4 @@ actor SceneDisk {
     }
 }
 #endif
+

@@ -53,7 +53,7 @@ struct MorphAtmosphere: View {
     }
     private var parameters: MAFSettings {
         let attenuate: Float = reduceTransparency ? 0.36 : (scheme == .light ? 0.72 : 1)
-        let hue: Float = rage ? 0.994 : normalized(x)
+        let hue: Float = normalized(x)
         return MAFSettings(
             appearance: SIMD4(hue, normalized(y), normalized(z), normalized(width)),
             display: SIMD4(rageMax && rage ? 2 : (rage ? 1 : 0), overlay ? 1 : 0, overlay ? attenuate : (scheme == .light ? -1 : 1), Float(tempo / 60)),
@@ -70,6 +70,8 @@ struct MorphAtmosphere: View {
             }
             if shown { MAFSurface(settings: parameters) }
         }
+        .animation(.easeInOut(duration:0.95),value:rage)
+        .animation(.easeInOut(duration:0.95),value:rageMax)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear { visible = true }
@@ -126,6 +128,7 @@ private final class MAFView: MTKView, @preconcurrency MTKViewDelegate {
     private let slots = DispatchSemaphore(value: 2)
     private var smoothed = SIMD3<Float>.zero
     private var lastFrame = CACurrentMediaTime()
+    private var modeTween = MixerModeTween()
 
     func begin(_ value: MAFSettings) {
         isPaused = true
@@ -214,6 +217,7 @@ private final class MAFView: MTKView, @preconcurrency MTKViewDelegate {
         let beat = smoothed.x
         var a = settings.appearance
         var b = settings.display
+        b.x = modeTween.value(toward:b.x,at:now,instant:settings.still)
         var c = SIMD4<Float>(motion,beat,Float(drawableSize.width),Float(drawableSize.height))
         var audio = SIMD4(smoothed.x,smoothed.y,smoothed.z,0)
         encoder.setRenderPipelineState(pipeline.state)
@@ -319,7 +323,7 @@ private nonisolated final class MAFPipeline: @unchecked Sendable {
         float3 deep=mix(hue(look.x-0.06f),float3(0.79f,0.002f,0.046f),rage);
         float3 bright=mix(hue(look.x+0.035f),float3(1.0f,0.025f,0.028f),rage);
         float3 hot=mix(mix(hue(look.x+0.095f),float3(1.0f),0.42f),float3(1.0f,0.38f,0.095f),rage);
-        if(flags.x>1.5f) { float b=smoothstep(0.25f,0.75f,uv.x+0.13f*flow); deep=mix(deep,float3(0.015f,0.12f,0.85f),b); bright=mix(bright,float3(0.03f,0.35f,1.f),b); hot=mix(hot,float3(0.32f,0.65f,1.f),b); }
+        if(flags.x>1.0f) { float b=saturate(flags.x-1.0f)*smoothstep(0.25f,0.75f,uv.x+0.13f*flow); deep=mix(deep,float3(0.015f,0.12f,0.85f),b); bright=mix(bright,float3(0.03f,0.35f,1.f),b); hot=mix(hot,float3(0.32f,0.65f,1.f),b); }
         float glint=thin*(0.31f+b*0.68f)+0.54f*spark;
         float3 light=deep*(rim*0.43f+0.12f*fringe)+bright*(0.53f*smoke+thin*0.21f)+hot*(glint*0.56f);
         light*=intensity*(0.83f+look.z*0.19f+pulse);
