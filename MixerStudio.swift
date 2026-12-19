@@ -160,7 +160,7 @@ nonisolated enum Engine {
         lyrics = (try? String(contentsOf:Engine.words.appending(path:key+".txt"),encoding:.utf8)) ?? ""
         if let data = try? Data(contentsOf:Engine.words.appending(path:key+".json")),
            let old = try? JSONDecoder().decode(MixOptions.self,from:data) {
-            options=old; UserDefaults.standard.set(rage,forKey:"mixer.rage"); timing=old.gridTiming ?? ""; bpm=old.tempo; duration=old.seconds; format=old.output; planning=old.plan
+            options=old; UserDefaults.standard.set(rage,forKey:"mixer.rage"); UserDefaults.standard.set(rageMax,forKey:"mixer.rage.max"); timing=old.gridTiming ?? ""; bpm=old.tempo; duration=old.seconds; format=old.output; planning=old.plan
         }
         source=nil;reference=nil;adapter=nil
         message = "Settings restored. Select any external audio or LoRA files again."
@@ -168,6 +168,7 @@ nonisolated enum Engine {
     func setPro(_ on:Bool) {
         options.rage=false
         options.rageMax=false
+        options.batch=1
         UserDefaults.standard.set(false,forKey:"mixer.rage.max")
         UserDefaults.standard.set(false,forKey:"mixer.rage")
         options.shift=on ? 1:3
@@ -655,3 +656,4 @@ private struct ACEWeb:UIViewControllerRepresentable {
     func updateUIViewController(_ controller:SFSafariViewController,context:Context){}
 }
 #endif
+

@@ -297,6 +297,7 @@ struct TouchStudio: View {
         studio.format=s.options.output;studio.planning=s.options.plan
         gain=s.gain;pan=s.pan;send=s.send;look=s.look;haptic=s.haptic
         UserDefaults.standard.set(studio.rage,forKey:"mixer.rage")
+        UserDefaults.standard.set(studio.rageMax,forKey:"mixer.rage.max")
         readSettings();publish()
     }
     private func bounce(){
@@ -398,3 +399,4 @@ extension StudioState {
     }
 }
 #endif
+

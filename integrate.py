@@ -208,3 +208,121 @@ if 'mixer.rage.max' not in (root/player).read_text():
     s=(root/player).read_text()
     s=s.replace('quality: streamQuality)', 'quality: UserDefaults.standard.bool(forKey:"mixer.rage.max") ? .high : streamQuality)')
     (root/player).write_text(s)
+
+
+# Rage MAX entry points are additive; existing Home/Library/Radio backgrounds stay plain.
+for screen, anchor, section in [
+    ('HomeView.swift', 'ToolbarItem(placement: .topBarLeading) { MixerButton() }', 'Assistant'),
+    ('LibraryView.swift', 'ToolbarItem(placement: .topBarLeading) { MixerButton(library: true) }', 'Library'),
+    ('RadioView.swift', 'ProfileToolbarButton { app.isProfilePresented = true }', 'Radio'),
+    ('SearchView.swift', 'Button("Search by Voice", systemImage: "mic") {', 'Search'),
+]:
+    name='Koda/Screens/'+screen
+    if 'RageMaxButton(section:' not in (root/name).read_text():
+        if section in ['Radio','Search']:
+            edit(name,anchor,'RageMaxButton(section: "'+section+'")\n                '+anchor)
+        else:
+            edit(name,anchor,anchor+'\n            ToolbarItem(placement: .topBarTrailing) { RageMaxButton(section: "'+section+'") }')
+
+# Third-octave filters use actual 31 individual biquad bands, keeping legacy presets intact.
+eq='KodaCore/Sources/KodaCore/Playback/Equalizer.swift'
+if not (root/eq).exists():
+    eq='KodaCore/Sources/KodaCore/Playback/Equalizer/Equalizer.swift'
+if 'thirdOctave' not in (root/eq).read_text():
+    edit(eq,'        var sections: [Biquad.Coefficients] = []\n        for (index, gain) in gains.prefix(frequencies.count).enumerated() where abs(gain) >= 0.05 {\n            let frequency = frequencies[index]','''        let thirdOctave: [Float] = [20,25,31.5,40,50,63,80,100,125,160,200,250,315,400,500,630,800,1000,1250,1600,2000,2500,3150,4000,5000,6300,8000,10000,12500,16000,20000]
+        let graphic = gains.count == 31
+        let centers = graphic ? thirdOctave : frequencies
+        var sections: [Biquad.Coefficients] = []
+        for (index, raw) in gains.prefix(centers.count).enumerated() where raw.isFinite && abs(raw) >= 0.05 {
+            let gain = min(12,max(-12,raw))
+            let frequency = centers[index]
+            if graphic {
+                if Double(frequency) < sampleRate * 0.45 {
+                    sections.append(.peak(frequency, gain: gain, sampleRate: sampleRate, q: 4.318))
+                }
+                continue
+            }''')
+    edit(eq,'static func peak(_ frequency: Float, gain: Float, sampleRate: Double) -> Self','static func peak(_ frequency: Float, gain: Float, sampleRate: Double, q: Float = 1.41) -> Self')
+    edit(eq,'let alpha = sinw / (2 * 1.41)','let alpha = sinw / (2 * q)')
+if 'func setMixerGraphicEQ' not in (root/player).read_text():
+    edit(player,'    public func setMixerMorphEQ(x: Double, y: Double, z: Double, width: Double) {','''    public func setMixerGraphicEQ(_ values: [Double]) {
+        guard values.count == 31, values.allSatisfy({ $0.isFinite }) else { return }
+        let gains = values.map { min(12,max(-12,$0)) }
+        UserDefaults.standard.set(true,forKey:"mixer.max.graphic")
+        UserDefaults.standard.set(gains,forKey:"mixer.eq.gains")
+        TransitionDSP.setEqualizer(gains.map(Float.init))
+    }
+    public func setMixerMastering(_ enabled: Bool) {
+        TransitionDSP.setMastering(enabled && UserDefaults.standard.bool(forKey:"mixer.rage.max"))
+    }
+    public func setMixerMorphEQ(x: Double, y: Double, z: Double, width: Double, persist: Bool = true) {
+        guard [x,y,z,width].allSatisfy({ $0.isFinite }) else { return }
+        if persist { UserDefaults.standard.set(false,forKey:"mixer.max.graphic") }
+''')
+    edit(player,'        UserDefaults.standard.set(gains.map(Double.init), forKey:"mixer.eq.gains")','        if persist { UserDefaults.standard.set(gains.map(Double.init), forKey:"mixer.eq.gains") }')
+    edit(player,'saved.count == 10 {','[10,31].contains(saved.count) {')
+    edit(player,'        let item = AVPlayerItem(asset: asset)','''        let defaults = UserDefaults.standard
+        TransitionDSP.setMastering(defaults.bool(forKey:"mixer.rage.max") && (defaults.object(forKey:"mixer.max.master") == nil || defaults.bool(forKey:"mixer.max.master")))
+        let item = AVPlayerItem(asset: asset)''')
+if 'static func setMastering' not in (root/dsp).read_text():
+    edit(dsp,'    static func setEqualizer(_ gains: [Float]) {','''    private static let mastering = OSAllocatedUnfairLock(initialState: false)
+    private var masterActive = false
+    static func setMastering(_ enabled: Bool) { mastering.withLock { $0 = enabled } }
+
+    static func setEqualizer(_ gains: [Float]) {''')
+    edit(dsp,'        var samples = 0','''        if let enabled = Self.mastering.withLockIfAvailable({ $0 }) { masterActive = enabled }
+        if masterActive {
+            peak = 0
+            sumSquares = 0
+            for buffer in buffers {
+                guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
+                let n = min(Int(buffer.mDataByteSize) / 4, frames * Int(buffer.mNumberChannels))
+                for i in 0..<n {
+                    let input = data[i]
+                    let x = input.isFinite ? input : 0
+                    let magnitude = abs(x)
+                    let limited = magnitude <= 0.8 ? magnitude : 0.8 + 0.18 * (1 - exp(-(magnitude - 0.8) / 0.18))
+                    let value = x < 0 ? -limited : limited
+                    data[i] = value
+                    peak = max(peak,abs(value))
+                    sumSquares += value * value
+                }
+            }
+        }
+        var samples = 0''')
+
+# Adaptive processing also runs while the player cover is closed.
+if 'func updateMixerAdaptive' not in (root/player).read_text():
+    edit(player,'    private func periodicTick() {','''    private var mixerAdaptiveActive = false
+    private var mixerAdaptiveSpectrum = SIMD3<Double>.zero
+    private func updateMixerAdaptive() {
+        let d = UserDefaults.standard
+        let enabled = d.bool(forKey:"mixer.rage.max")
+        setMixerMastering(d.object(forKey:"mixer.max.master") == nil || d.bool(forKey:"mixer.max.master"))
+        guard !d.bool(forKey:"mixer.max.graphic") else { mixerAdaptiveActive = false; return }
+        let auto = enabled && d.bool(forKey:"mixer.max.autoMorph")
+        let bass = enabled && d.bool(forKey:"mixer.max.bass")
+        func coordinate(_ key: String, _ fallback: Double) -> Double {
+            guard d.object(forKey:key) != nil else { return fallback }
+            let v = d.double(forKey:key)
+            return v.isFinite ? min(1,max(0,v)) : fallback
+        }
+        let x = coordinate("mixer.x",0.5), y = coordinate("mixer.y",0.5)
+        let z = coordinate("mixer.z",0), width = coordinate("mixer.width",0.5)
+        if auto || bass {
+            let v = mixerSpectrum
+            let sum = Double(v.x+v.y+v.z)
+            guard sum > 0.0001 else { return }
+            let fresh = SIMD3(Double(v.x),Double(v.y),Double(v.z)) / sum
+            mixerAdaptiveSpectrum = mixerAdaptiveActive ? mixerAdaptiveSpectrum * 0.7 + fresh * 0.3 : fresh
+            mixerAdaptiveActive = true
+            let low = bass ? min(0.2,max(-0.1,0.35-mixerAdaptiveSpectrum.x)) : 0
+            let high = auto ? min(0.15,max(-0.15,0.25-mixerAdaptiveSpectrum.z)) : 0
+            setMixerMorphEQ(x:min(1,max(0,x+high)),y:min(1,max(0,y+low)),z:z,width:width,persist:false)
+        } else if mixerAdaptiveActive {
+            mixerAdaptiveActive = false
+            setMixerMorphEQ(x:x,y:y,z:z,width:width,persist:false)
+        }
+    }
+    private func periodicTick() {
+        updateMixerAdaptive()''')

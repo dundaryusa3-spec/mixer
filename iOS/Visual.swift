@@ -59,7 +59,7 @@ struct FluidPad: View {
                 HStack(spacing:7) {
                     Image(systemName:playback ? "play.fill" : (rage ? "flame.fill" : "waveform"))
                         .foregroundStyle(rage ? Color(red:1,green:0.26,blue:0.19) : Color.primary)
-                    Text(rage ? "RAGE" : "MORPH").tracking(1.8)
+                    Text(rageMax && rage ? "RAGE MAX" : rage ? "RAGE" : "MORPH").tracking(1.8)
                     Spacer(minLength:4)
                     Text(verbatim:readout)
                 }
@@ -648,3 +648,4 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
     }
 }
 #endif
+

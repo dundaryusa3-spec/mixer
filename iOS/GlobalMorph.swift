@@ -5,6 +5,7 @@ import SwiftUI
 
 private struct MixerLook: DynamicProperty {
     @AppStorage("mixer.rage") var rage = false
+    @AppStorage("mixer.rage.max") var rageMax = false
     @AppStorage("mixer.look") var enabled = false
     @AppStorage("mixer.x") var x = 0.5
     @AppStorage("mixer.y") var y = 0.5
@@ -19,6 +20,7 @@ private struct MixerLook: DynamicProperty {
     var force: Double { z.isFinite ? min(1, max(0, z)) : 0 }
     var spread: Double { width.isFinite ? min(1, max(0, width)) : 0.5 }
     var accent: Color {
+        if rageMax && rage { return Color(red: 0.20, green: 0.38, blue: 1) }
         if rage { return Color(red: 1, green: 0.16, blue: 0.22) }
         return Color(hue: x.isFinite ? min(1, max(0, x)) : 0.5,
                      saturation: 0.72, brightness: 0.84 + 0.16 * glow)
@@ -90,3 +92,4 @@ struct MixerCoverLook: ViewModifier {
     }
 }
 #endif
+
