@@ -24,6 +24,7 @@ struct DropTests {
             }
             try writer.write(from: block)
         }
+        if #available(macOS 15, *) { writer.close() }
     }
 
     static func main() throws {
@@ -41,12 +42,15 @@ struct DropTests {
             let bass = (0.4 + 0.35 * kick) * sin(2 * Double.pi * 65 * t)
             return Float(bass + 0.1 * lead)
         }
+        FileHandle.standardError.write(Data("Drop created\n".utf8))
         let region = try DropFinder.scan(song)
         precondition(abs(region.impact - 96) < 0.11)
         precondition(abs(region.impact - region.start - 2) < 0.001)
         precondition((0...1).contains(region.score) && region.score > 0.5)
+        FileHandle.standardError.write(Data("Drop scanned\n".utf8))
         let result = try DropFinder.preview(song, region: region)
         defer { try? FileManager.default.removeItem(at: result) }
+        FileHandle.standardError.write(Data("Drop previewed\n".utf8))
         let preview = try AVAudioFile(forReading: result)
         precondition(preview.length == AVAudioFramePosition(15 * rate))
         precondition(preview.processingFormat.channelCount == 2)
@@ -59,6 +63,7 @@ struct DropTests {
 
         let short = folder.appendingPathComponent("short.wav")
         try make(short, frames: rate / 2 + 1, mono: true) { Float(0.25 * sin(Double($0) * 0.1)) }
+        FileHandle.standardError.write(Data("Drop short\n".utf8))
         let brief = try DropFinder.scan(short)
         precondition(brief.start == 0 && brief.impact < brief.end)
         let shortResult = try DropFinder.preview(short, region: brief)

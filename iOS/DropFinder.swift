@@ -151,9 +151,13 @@ nonisolated enum DropFinder {
         var power = 0.0, bass = 0.0
         guard let block = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8192),
               let pcm = block.floatChannelData else { throw DropError("Cannot allocate the analysis buffer.") }
-        while true {
+        let length = file.length
+        guard length > 0 else { throw DropError("The audio file is empty.") }
+        while AVAudioFramePosition(total) < length {
             try Task.checkCancellation()
-            try file.read(into: block, frameCount: block.frameCapacity)
+            let remaining = length - AVAudioFramePosition(total)
+            let request = AVAudioFrameCount(min(AVAudioFramePosition(block.frameCapacity), remaining))
+            try file.read(into: block, frameCount: request)
             let n = Int(block.frameLength)
             if n == 0 { break }
             var offset = 0
