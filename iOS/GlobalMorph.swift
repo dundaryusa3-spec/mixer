@@ -40,10 +40,7 @@ struct MixerRootLook: ViewModifier {
     func body(content: Content) -> some View {
         content
             .tint(look.active ? look.accent : nil)
-            .overlay {
-                // A full-screen player owns the beat while the tab view is covered.
-                if !suspended { MixerPlayerAtmosphere(overlay: true) }
-            }
+
     }
 }
 
