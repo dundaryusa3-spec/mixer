@@ -22,5 +22,17 @@
     "size": 337420928,
     "hash": "0599862ac5d15cd308e1d2e368373aea6c02e25ebd1737ad4a4562a0901b0ef8",
     "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/vae-BF16.gguf"
+  },
+  {
+    "name": "acestep-v15-base-Q6_K.gguf",
+    "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/acestep-v15-base-Q6_K.gguf",
+    "size": 1970472000,
+    "hash": "08cf80fcc73f518c9eddfdc1e0ddcb786dc04f7d260479482794f371925b0207"
+  },
+  {
+    "name": "acestep-v15-sft-Q6_K.gguf",
+    "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/acestep-v15-sft-Q6_K.gguf",
+    "size": 1970472000,
+    "hash": "8ebf354d21058283fc65f377ceb3488901159cfc96866dd23f2c49347535061b"
   }
 ]

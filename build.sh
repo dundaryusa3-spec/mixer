@@ -21,7 +21,8 @@ if [ ! -s libMixer.a ]; then
  xcrun libtool -static -o libMixer.a -filelist libs.txt
 fi
 lipo libMixer.a -verify_arch arm64
-xcodebuild -project Source/Koda.xcodeproj -scheme Koda -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build > build.log 2>&1 || { grep -E 'error:|undefined symbol|Undefined symbols|referenced from|ld: ' build.log |cut -c1-450 |head -70; tail -10 build.log; exit 1; }
+if [ "${1:-}" = "engine" ]; then exit 0; fi
+xcodebuild -project Source/Koda.xcodeproj -scheme Koda -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" SWIFT_COMPILATION_MODE=incremental SWIFT_OPTIMIZATION_LEVEL=-Onone build > build.log 2>&1 || { grep -E 'error:|undefined symbol|Undefined symbols|referenced from|ld: ' build.log |cut -c1-450 |head -70; tail -10 build.log; exit 1; }
 mkdir -p Payload
 cp -R build/Build/Products/Release-iphoneos/Koda.app Payload/
 app=Payload/Koda.app

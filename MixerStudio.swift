@@ -27,7 +27,7 @@ private nonisolated enum Engine {
     static let words = URL.applicationSupportDirectory.appending(path: "MixerLyrics", directoryHint: .isDirectory)
     static func weights() throws -> [Weight] {
         guard let file = Bundle.main.url(forResource: "models", withExtension: "json") else { throw CocoaError(.fileNoSuchFile) }
-        return try JSONDecoder().decode([Weight].self, from: Data(contentsOf: file))
+        return try JSONDecoder().decode([Weight].self, from: Data(contentsOf: file)).filter { !$0.name.contains("-base-") && !$0.name.contains("-sft-") }
     }
     static func installed(_ item: Weight) -> Bool {
         let file = folder.appending(path: item.name)
@@ -58,7 +58,7 @@ private nonisolated enum Engine {
     }
     static func render(json: String, file: URL, planning: Bool) throws {
         try FileManager.default.createDirectory(at: music, withIntermediateDirectories: true)
-        let code = renderSong(folder.path, json, file.path, planning)
+        let code = renderSong(folder.path, json, file.path, planning, "", "", "")
         guard code == 0 else {
             try? FileManager.default.removeItem(at: file)
             throw NSError(domain:"Mixer",code:Int(code),userInfo:[NSLocalizedDescriptionKey:"ACE-Step failed (\(code)). Try a shorter track."])
@@ -69,10 +69,15 @@ private nonisolated enum Engine {
 @MainActor @Observable private final class StudioState {
     static let shared = StudioState()
     var songs = [Song]()
-    var title = "", style = "", lyrics = "", format = "mp3"
-    var duration = 30, bpm = 0
+    var title = ""
+    var style = ""
+    var lyrics = ""
+    var format = "mp3"
+    var duration = 30
+    var bpm = 0
     var planning = true
-    var busy = false, message = ""
+    var busy = false
+    var message = ""
     var ready = (try? Engine.weights().allSatisfy(Engine.installed)) == true
     private let index = URL.applicationSupportDirectory.appending(path: "MixerSongs.json")
     init() {
@@ -123,7 +128,7 @@ private nonisolated enum Engine {
                 let output = Engine.music.appending(path:base + "." + format)
                 let plan = planning
                 let body: [String:Any] = ["caption":prompt,"lyrics":lyrics.isEmpty ? "[Instrumental]" : lyrics,
-                    "duration":duration,"bpm":bpm,"inference_steps":8,"shift":3,"seed":-1,"output_format":format]
+                    "duration":duration,"bpm":bpm,"inference_steps":8,"shift":3,"seed":-1,"output_format":format == "wav" ? "wav16" : "mp3"]
                 let json = String(decoding:try JSONSerialization.data(withJSONObject:body),as:UTF8.self)
                 guard json.utf8.count <= 32768 else { message = "Shorten the prompt or lyrics."; return }
                 message = "Generating on iPhone. Keep Mixer open."

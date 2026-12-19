@@ -57,3 +57,22 @@ if 'mixer-' not in (root/lyrics).read_text():
             return .plain(text)
         }
         guard !sources.isEmpty else { return nil }''')
+image='Koda/Images/ImagePipeline.swift'
+if 'mixer-art' not in (root/image).read_text():
+    edit(image,'            guard let (data, response) = try? await session.data(from: url),','''            if url.scheme == "mixer-art", UUID(uuidString:url.lastPathComponent) != nil {
+                let cover = URL.applicationSupportDirectory.appending(path:"MixerCovers").appending(path:url.lastPathComponent + ".jpg")
+                guard let data = try? Data(contentsOf:cover) else { return nil }
+                return Self.downsample(data,pixels:pixels)
+            }
+            guard let (data, response) = try? await session.data(from: url),''')
+    actions='Koda/Components/SongActions.swift'
+    f=root/actions
+    s=f.read_text()
+    for fragment in ['Button("Start Radio",','DownloadMenuItem(song: song)','NotInterestedMenu(song: song)']:
+        line=next(l for l in s.splitlines() if l.strip().startswith(fragment))
+        s=s.replace(line,'            if !song.id.hasPrefix("mixer-") { '+line.strip()+' }',1)
+    s=s.replace('            ShareLink(item: URL(string: "https://music.youtube.com/watch?v=', '''            if song.id.hasPrefix("mixer-") {
+                ShareLink(item:URL.documentsDirectory.appending(path:"Music").appending(path:String(song.id.dropFirst(6))))
+            } else {
+            ShareLink(item: URL(string: "https://music.youtube.com/watch?v=''').replace('Label("Share", systemImage: "square.and.arrow.up")','Label("Share", systemImage: "square.and.arrow.up")\n            }',1)
+    f.write_text(s)
