@@ -24,7 +24,7 @@ mkdir -p Payload
 cp -R "$app" Payload/
 cp -R site models.json Payload/AcePhone.app/
 plutil -lint Payload/AcePhone.app/Info.plist
-lipo -verify_arch arm64 Payload/AcePhone.app/AcePhone
+lipo Payload/AcePhone.app/AcePhone -verify_arch arm64
 zip -qr Mixer.ipa Payload
 unzip -tq Mixer.ipa
 test -s Payload/AcePhone.app/site/ui.js
