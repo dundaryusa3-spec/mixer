@@ -10,7 +10,7 @@ private nonisolated struct BeatPart: Sendable, Identifiable {
     let id: Int
     let text: String
     let phones: String
-    let stress: Double
+    var stress: Double
     let air: Bool
     var step: Int
 }

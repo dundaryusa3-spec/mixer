@@ -1,4 +1,4 @@
-name: Studio Core Part 1
+name: Studio DSP and iOS tests
 on:
   push:
     branches: [studio-core-part1]
@@ -23,7 +23,7 @@ jobs:
           "$RUNNER_TEMP/surgical"
       - name: Validate iOS 26 hardware modules
         run: |
-          xcrun --sdk iphoneos swiftc -typecheck -parse-as-library -swift-version 6 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault -strict-concurrency=complete -target arm64-apple-ios26.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -import-objc-header Mixer.h $(find iOS -name '*.swift' ! -name 'TouchStudio.swift')
+          xcrun --sdk iphoneos swiftc -whole-module-optimization -typecheck -parse-as-library -swift-version 6 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault -strict-concurrency=complete -target arm64-apple-ios26.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -import-objc-header Mixer.h $(find iOS -name '*.swift' ! -name 'TouchStudio.swift' ! -name 'Surgery.swift')
       - name: Check MSL where the offline compiler is installed
         run: |
           if xcrun --sdk iphoneos metal -v 2>/dev/null; then xcrun --sdk iphoneos metal -c iOS/Fluid.metal -o "$RUNNER_TEMP/Fluid.air"; fi

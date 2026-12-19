@@ -24,7 +24,7 @@ lipo libMixer.a -verify_arch arm64
 if [ "${1:-}" = "engine" ]; then exit 0; fi
 mkdir -p studio-obj
 for src in Kernel/*.cpp Analysis/*.cpp; do
- xcrun --sdk iphoneos clang++ -arch arm64 -std=c++20 -O3 -fno-fast-math -miphoneos-version-min=26.0 -c "$src" -o "studio-obj/$(basename "$src").o"
+ xcrun --sdk iphoneos clang++ -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -arch arm64 -std=c++20 -O3 -fno-fast-math -miphoneos-version-min=26.0 -c "$src" -o "studio-obj/$(basename "$src").o"
 done
 xcrun libtool -static -o libStudio.a libMixer.a studio-obj/*.o
 sed -i '' 's/libMixer.a/libStudio.a/g' Source/Koda.xcodeproj/project.pbxproj

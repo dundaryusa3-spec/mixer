@@ -13,18 +13,18 @@ struct MixerButton: View {
     @State private var open = false
     var body: some View {
         Button(library ? "My creations" : "Create music", systemImage: library ? "waveform" : "waveform.badge.plus") { open = true }
-            .sheet(isPresented: $open) { MixerStudio(showTracks: library) }
+            .fullScreenCover(isPresented: $open) { if library { MixerStudio(showTracks:true) } else { TouchStudio() } }
     }
 }
 
-private nonisolated struct Weight: Decodable, Sendable {
+nonisolated struct Weight: Decodable, Sendable {
     let name: String
     let url: URL
     let size: Int64
     let hash: String
 }
 
-private nonisolated enum Engine {
+nonisolated enum Engine {
     static let folder = URL.applicationSupportDirectory.appending(path: "Models", directoryHint: .isDirectory)
     static let music = URL.documentsDirectory.appending(path: "Music", directoryHint: .isDirectory)
     static let words = URL.applicationSupportDirectory.appending(path: "MixerLyrics", directoryHint: .isDirectory)
@@ -69,11 +69,12 @@ private nonisolated enum Engine {
     }
 }
 
-@MainActor @Observable private final class StudioState {
+@MainActor @Observable final class StudioState {
     static let shared = StudioState()
     var songs = [Song]()
     var title = ""
     var style = ""
+    var timing = ""
     var lyrics = ""
     var format = "mp3"
     var duration = 30
@@ -158,7 +159,7 @@ private nonisolated enum Engine {
         lyrics = (try? String(contentsOf:Engine.words.appending(path:key+".txt"),encoding:.utf8)) ?? ""
         if let data = try? Data(contentsOf:Engine.words.appending(path:key+".json")),
            let old = try? JSONDecoder().decode(MixOptions.self,from:data) {
-            options=old; bpm=old.tempo; duration=old.seconds; format=old.output; planning=old.plan
+            options=old; timing=old.gridTiming ?? ""; bpm=old.tempo; duration=old.seconds; format=old.output; planning=old.plan
         }
         source=nil;reference=nil;adapter=nil
         message = "Settings restored. Select any external audio or LoRA files again."
@@ -191,6 +192,7 @@ private nonisolated enum Engine {
     func produce(_ purpose:String) async throws {
         let prompt=style.trimmingCharacters(in:.whitespacesAndNewlines)
         var cfg=options
+        cfg.gridTiming=timing
         cfg.seconds=duration;cfg.output=format;cfg.tempo=bpm;cfg.plan=planning
         let work=URL.temporaryDirectory.appending(path:UUID().uuidString)
         try FileManager.default.createDirectory(at:work,withIntermediateDirectories:true)
@@ -263,13 +265,17 @@ private nonisolated enum Engine {
     }
 }
 
-private nonisolated struct MixError: LocalizedError {
+nonisolated struct MixError: LocalizedError {
     let errorDescription:String?
     init(_ text:String){errorDescription=text}
 }
-private nonisolated struct MixOptions: Codable, Sendable {
+nonisolated struct MixOptions: Codable, Sendable {
     static let modes=["text2music","cover","cover-nofsq","repaint","lego","extract","complete","edit"]
     static let titles=["Song","AI Remix","Cover","Repaint","Add stem","Extract stem","Complete","Audio editor"]
+    var morphCaption:String?
+    var morphX:Double?
+    var morphY:Double?
+    var gridTiming:String?
     var mode="text2music"
     var label:String { Self.titles[Self.modes.firstIndex(of:mode) ?? 0] }
     var stems:Bool { ["lego","extract","complete"].contains(mode) }
@@ -303,7 +309,7 @@ private nonisolated struct MixOptions: Codable, Sendable {
     var output="mp3"
     var plan=true
     func json(_ caption:String,_ words:String,_ purpose:String)throws->String {
-        let body:[String:Any]=["caption":caption,"lyrics":instrumental ? "[Instrumental]" : words,
+        var body:[String:Any]=["caption":caption,"lyrics":instrumental ? "[Instrumental]" : words,
             "task_type":purpose=="generate" ? mode : "text2music","track":track,"duration":seconds,"bpm":tempo,
             "keyscale":key,"timesignature":meter,"vocal_language":language,"audio_cover_strength":strength,
             "cover_noise_strength":noise,"repainting_start":start,"repainting_end":mode=="repaint" ? end : -1,
@@ -311,13 +317,18 @@ private nonisolated struct MixOptions: Codable, Sendable {
             "lm_temperature":temperature,"lm_top_p":topP,"lm_top_k":topK,"lm_negative_prompt":negative,
             "seed":Int(seed) ?? -1,"lm_seed":Int(seed) ?? -1,"solver":solver,"inference_steps":steps,
             "guidance_scale":scale,"shift":shift,"adapter_scale":adapterScale,"output_format":output,"mp3_bitrate":pro ? 320:192]
+        if mode=="text2music",purpose=="generate" {
+            body["morphCaption"]=morphCaption ?? ""
+            body["morphX"]=morphX ?? 0.5
+            body["morphY"]=morphY ?? 0.5
+        }
         let data=try JSONSerialization.data(withJSONObject:body)
         guard data.count<32768 else {throw MixError("Shorten the lyrics or prompt.")}
         return String(decoding:data,as:UTF8.self)
     }
 }
 
-private extension Engine {
+extension Engine {
     nonisolated static func clip(_ input:URL,to output:URL,config:MixOptions)throws->Double {
         let file=try AVAudioFile(forReading:input)
         let rate=file.processingFormat.sampleRate
@@ -365,7 +376,7 @@ private extension Engine {
     }
 }
 
-private struct MixerStudio:View {
+struct MixerStudio:View {
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var state=StudioState.shared
