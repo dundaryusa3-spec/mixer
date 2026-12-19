@@ -177,7 +177,7 @@ if 'func visualSnapshot()' not in (root/dsp).read_text():
         return result
     }
     private var visualLow: Float = 0''')
-    edit(dsp,'            for j in 0..<n {','''            _ = visualBuffer.withLockIfAvailable { ring in
+    edit(dsp,'            for j in 0..<n {','''            _ = visualBuffer.withLockIfAvailableUnchecked { ring in
                 let k = min(n,2048)
                 if k > 0 {
                     for j in 0..<(2048-k) { ring[j] = ring[j+k] }

@@ -230,7 +230,7 @@ private final class MagneticFeedback {
     private var engine: CHHapticEngine?
     private var last = -1.0
     private var cell = SIMD2<Int32>(-1,-1)
-    private var player: CHHapticPattern(() -> [Float])?
+    private var player: CHHapticPatternPlayer?
     func start() {
         guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
         do {
