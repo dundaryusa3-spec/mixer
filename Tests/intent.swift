@@ -9,6 +9,9 @@ import Foundation
         precondition(MixerIntent.parse("play 2") == .playIndex(2))
         precondition(MixerIntent.parse("duration 999") == nil)
         precondition(MixerIntent.parse("how do I generate a song?") == nil)
+        precondition(MixerIntent.suggestion("MIXER|generate song: Jazz") == "generate song: Jazz")
+        precondition(MixerIntent.suggestion("MIXER|delete all") == nil)
+        precondition(MixerIntent.suggestion("MIXER|pause\nplay jazz") == nil)
         print("Intent tests passed")
     }
 }

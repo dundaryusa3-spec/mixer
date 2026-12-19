@@ -11,6 +11,7 @@ private struct MixerChatLine: Identifiable, Codable {
     let user: Bool
     let text: String
     var tracks: [Song]? = nil
+    var action: String? = nil
 }
 
 struct MixerAIChat: View {
@@ -64,6 +65,11 @@ struct MixerAIChat: View {
                                 VStack(alignment:.leading,spacing:7) {
                                     if !item.user { Label("Mixer",systemImage:"waveform").font(.caption.weight(.semibold)).foregroundStyle(tint) }
                                     Text(item.text).font(.body).textSelection(.enabled)
+                                    if let action=item.action {
+                                        Button { send(action) } label: {
+                                            Label(action,systemImage:"arrow.right.circle.fill")
+                                        }.buttonStyle(.glass).disabled(working)
+                                    }
                                 }
                                 .padding(item.user ? 13 : 2)
                                 .background {
@@ -266,6 +272,11 @@ struct MixerAIChat: View {
     }
     private func execute(_ text:String) async {
         let q=normalized(text).trimmingCharacters(in:.punctuationCharacters)
+        if q.hasPrefix("find ") || (q.hasPrefix("play ") && q != "play my liked songs" && q != "play next" && q != "play the first one" && q != "play the second one" && MixerIntent.parse(text) == nil) {
+            turkish=false
+            await search(String(text.dropFirst(5)),play:q.hasPrefix("play "))
+            return
+        }
         let words=Set(q.split(separator:" ").map(String.init))
         turkish = NLLanguageRecognizer.dominantLanguage(for:text) == .turkish || !words.isDisjoint(with:["cal","ara","bul","ac","kapat","sarki","gec","artir","arttir","azalt","kaydet","durdur","dur","et","sonraki","onceki","begen","sifirla","oner","yukselt","baslat"])
         if let intent = MixerIntent.parse(text) { await perform(intent); return }
@@ -306,10 +317,10 @@ struct MixerAIChat: View {
             player.setMixerGraphicEQ(gains);append(reply("Adjusted the 20–125 Hz bass bands by \(Int(change)) dB, within the EQ range.","20–125 Hz bas bantlarını EQ sınırları içinde \(Int(change)) dB değiştirdim."));return
         }
         if has(["reset eq","equalizer sifirla","ekolayzer sifirla"]) {player.setMixerGraphicEQ(Array(repeating:0,count:31));append(reply("EQ reset.","Ekolayzer sıfırlandı."));return}
-        if has(["auto morph","otomatik morph"]) {
+        if has(["auto morph","otomatik morph"]) && has([" on"," off"," ac"," kapat","enable","disable"]) {
             autoMorph = !has(["off","disable","kapat"]); append(autoMorph ? "Auto Morph enabled." : "Auto Morph disabled."); return
         }
-        if has(["adaptive bass","adaptif bas"]) {
+        if has(["adaptive bass","adaptif bas"]) && has([" on"," off"," ac"," kapat","enable","disable"]) {
             adaptiveBass = !has(["off","disable","kapat"]); append(adaptiveBass ? "Adaptive Bass enabled." : "Adaptive Bass disabled."); return
         }
         if has(["mastering on","mastering off","mastering ac","mastering kapat"]) {
@@ -339,9 +350,14 @@ struct MixerAIChat: View {
                 let history = String(lines.suffix(limit).map { ($0.user ? "User: " : "Mixer: ") + $0.text }.joined(separator:"\n").suffix(3400))
                 let detail = depth == 0 ? "Give one short direct answer." : depth == 2 ? "Compare options and verify the musical settings before answering." : "Give a practical answer with a short explanation."
                 let language = turkish ? "Turkish" : "English"
-                let session=LanguageModelSession(instructions:"You are Mixer AI, a concise music assistant. Answer in the user's language. Explain production and discovery. Never claim to perform actions that are not reflected in the chat history. For playback commands suggest a supported explicit command.")
+                let session=LanguageModelSession(instructions:"You are Mixer AI, a concise music assistant. Answer in the user's language. Explain production and discovery. Never claim to perform actions that are not reflected in the chat history. For an actionable music request reply with exactly one line MIXER|command using an English command. Preserve the original style and language in the argument. Valid commands: generate song: STYLE, write lyrics: STYLE, find QUERY, play QUERY, play 2, pause, resume, next, previous, increase bass, decrease bass, reset eq, shuffle on, shuffle off, adaptive bass on, adaptive bass off, auto morph on, auto morph off, mastering on, mastering off, start my radio, play my liked songs, like this song, my creations, stats, save mix, add to queue, duration N, forward N, back N, remix radar, standard, pro, rage, rage max. For informational questions answer normally.")
                 let response=try await session.respond(to:detail+" Respond in "+language+".\n"+history)
                 try Task.checkCancellation()
+                if let action=MixerIntent.suggestion(response.content) {
+                    lines.append(MixerChatLine(user:false,text:reply("Run this action?","Bu işlemi uygulayayım mı?"),action:action))
+                    persist()
+                    return
+                }
                 if depth == 2 {
                     let reviewer = LanguageModelSession(instructions:"Check the draft for technical errors and relevance. Return only the improved final answer in the requested language. Never claim to change settings.")
                     let prompt = "Language: "+language+"\nQuestion: "+String(text.prefix(900))+"\nDraft: "+String(response.content.prefix(2300))

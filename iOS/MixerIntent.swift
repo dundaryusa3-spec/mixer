@@ -3,6 +3,18 @@ import Foundation
 nonisolated enum MixerIntent: Equatable {
     case generate(String), lyrics(String), cancel, status, creations, queue, nextMix, shuffle(Bool), skip(Int), duration(Int), playIndex(Int), stats, transition, remix
 
+    static func suggestion(_ response:String) -> String? {
+        let line=response.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard line.hasPrefix("MIXER|"),line.count<=500,!line.contains("\n") else {return nil}
+        let command=String(line.dropFirst(6)).trimmingCharacters(in:.whitespaces)
+        let lower=command.lowercased()
+        let fixed=["pause","resume","next","previous","play my liked songs","start my radio","save mix","increase bass","decrease bass","reset eq","adaptive bass on","adaptive bass off","auto morph on","auto morph off","mastering on","mastering off","standard","pro","rage","rage max","like this song"]
+        if fixed.contains(lower) {return command}
+        if lower.hasPrefix("find ") || lower.hasPrefix("play ") {return command}
+        guard let intent=parse(command),intent != .cancel else {return nil}
+        return command
+    }
+
     static func parse(_ raw:String) -> MixerIntent? {
         let q=raw.folding(options:[.diacriticInsensitive,.caseInsensitive],locale:Locale(identifier:"en_US_POSIX")).lowercased().replacingOccurrences(of:"ı",with:"i").trimmingCharacters(in:.whitespacesAndNewlines.union(.punctuationCharacters))
         let words=q.split(whereSeparator: { $0.isWhitespace }).map(String.init)
