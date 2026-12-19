@@ -82,7 +82,7 @@ struct TouchStudio: View {
                             Label("Source ready",systemImage:"checkmark.circle").font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    workspace
+                    workspace.disabled(studio.busy)
                     if processing || studio.busy {ProgressView()}
                     if !studio.message.isEmpty {Text(studio.message).font(.footnote).textSelection(.enabled)}
                     if studio.busy {key("Cancel","xmark.circle"){cancelMixer();studio.operation?.cancel()}}
@@ -120,7 +120,8 @@ struct TouchStudio: View {
                 let index=Int(mixerStage())
                 if !studio.phase.isEmpty && (1...4).contains(index) {
                     let stages=["","AI planning","Loading audio","Synthesizing","Decoding"]
-                    studio.message=stages[index]+" · "+studio.phase
+                    let status=stages[index]+" · "+studio.phase
+                    if studio.message != status { studio.message=status }
                 }
                 try? await Task.sleep(for:.seconds(1))
             }

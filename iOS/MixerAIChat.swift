@@ -36,7 +36,7 @@ struct MixerAIChat: View {
 
     private var tint: Color { maxMode ? .blue : rage ? .red : .teal }
     private var historyURL: URL? { library.directory?.appending(path:"MixerChat.json") }
-    private var suggestions: [String] { ["Find dark phonk", "Play my liked songs", "Increase bass", "Start my radio"] }
+    private var suggestions: [String] { ["Generate song: dark phonk", "Write lyrics: dream pop", "Play my liked songs", "Start my radio"] }
 
     var body: some View {
         VStack(spacing:0) {
@@ -85,7 +85,7 @@ struct MixerAIChat: View {
                         }
                         }
                         if working {
-                            HStack(spacing:10) { ProgressView(); Text("Working…").foregroundStyle(.secondary) }
+                            HStack(spacing:10) { ProgressView(); Text(studio.busy ? studio.message : "Working…").foregroundStyle(.secondary) }
                         }
                         Color.clear.frame(height:1).id("end")
                     }.padding(.horizontal,20).padding(.vertical,14)
@@ -199,10 +199,76 @@ struct MixerAIChat: View {
             await execute(text)
         }
     }
+    private func perform(_ intent:MixerIntent) async {
+        let tracks = lines.reversed().compactMap { $0.tracks }.first ?? []
+        switch intent {
+        case .cancel:
+            guard studio.busy else { append(reply("No active render.","Aktif üretim yok."));return }
+            cancelMixer(); studio.operation?.cancel()
+            append(reply("Cancellation requested.","İptal isteği gönderildi."))
+        case .status:
+            append(studio.message.isEmpty ? reply("Ready.","Hazır.") : studio.message)
+        case .creations:
+            let songs = Array(studio.songs.prefix(60))
+            append(reply("Your creations","Ürettiklerin")+" · "+String(songs.count),tracks:songs)
+        case .queue,.nextMix:
+            guard !tracks.isEmpty else { append(reply("Find tracks first.","Önce parça bul."));return }
+            if intent == .queue { player.addToQueue(tracks) } else { player.playNext(tracks) }
+            append(reply("Queue updated.","Sıra güncellendi."))
+        case .playIndex(let index):
+            guard tracks.indices.contains(index-1) else { append(reply("Track unavailable.","Bu sırada parça yok."));return }
+            player.play(tracks,startAt:index-1); append(tracks[index-1].title)
+        case .shuffle(let enabled):
+            player.setShuffle(enabled); append(enabled ? reply("Shuffle on.","Karışık çalma açık.") : reply("Shuffle off.","Karışık çalma kapalı."))
+        case .skip(let seconds):
+            player.skip(by:Double(seconds));append("\(seconds) s")
+        case .duration(let seconds):
+            guard !studio.busy else {append(studio.message);return}
+            studio.duration=seconds;append(reply("Song duration","Şarkı süresi")+" · \(seconds) s")
+        case .stats:
+            let minutes=Int(library.dailyListening.values.reduce(0,+)/60)
+            append(reply("\(minutes) minutes listened · \(library.liked.count) likes","\(minutes) dakika dinleme · \(library.liked.count) beğeni"))
+        case .transition:
+            player.jumpToTransition();append(reply("Requested next transition.","Geçiş istendi."))
+        case .remix:
+            guard let song=player.current else {append(reply("Play a track first.","Önce bir parça çal."));return}
+            await search(song.title+" "+song.artistLine+" remix",play:false)
+        case .generate(let style),.lyrics(let style):
+            guard !studio.busy else {append(studio.message);return}
+            let lyricsOnly:Bool
+            if case .lyrics = intent {lyricsOnly=true} else {lyricsOnly=false}
+            let prompt=style.isEmpty ? studio.style : style
+            guard !prompt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
+                append(reply("Include a style, for example Generate song: deep house.","Stil belirt. Örneğin Şarkı üret: deep house."));return
+            }
+            guard studio.missing.isEmpty else {
+                append(reply("Install the required models in Studio first. ","Önce Studio üzerinden modelleri indir. ")+studio.actionTitle);return
+            }
+            guard studio.options.mode == "text2music" else {
+                append(reply("Select Song in Studio to keep your current edit safe.","Mevcut düzenlemeyi korumak için Studio’da Song seç."));return
+            }
+            if lyricsOnly && !studio.lyrics.isEmpty && !studio.isAutomaticLyrics {
+                append(reply("Your handwritten lyrics are protected. Clear them in Studio to start a new draft.","Elle yazdığın sözler korunuyor. Yeni taslak için Studio’da söz alanını temizle."));return
+            }
+            if lyricsOnly { studio.options.instrumental=false }
+            studio.style=prompt
+            if lyricsOnly && !studio.needsLyrics {append(studio.lyrics);return}
+            let old=Set(studio.songs.map(\.id))
+            if !lyricsOnly { player.pause(from:"Mixer AI generation") }
+            studio.run(lyricsOnly ? "lyrics" : "generate")
+            guard let render=studio.operation else {append(studio.message);return}
+            await withTaskCancellationHandler(operation:{await render.value},onCancel:{cancelMixer();render.cancel()})
+            guard !Task.isCancelled else {return}
+            let created=studio.songs.filter { !old.contains($0.id) }
+            if lyricsOnly && !studio.needsLyrics {append(studio.lyrics)}
+            else { append(studio.message,tracks:created.isEmpty ? nil : created) }
+        }
+    }
     private func execute(_ text:String) async {
         let q=normalized(text).trimmingCharacters(in:.punctuationCharacters)
         let words=Set(q.split(separator:" ").map(String.init))
         turkish = NLLanguageRecognizer.dominantLanguage(for:text) == .turkish || !words.isDisjoint(with:["cal","ara","bul","ac","kapat","sarki","gec","artir","arttir","azalt","kaydet","durdur","dur","et","sonraki","onceki","begen","sifirla","oner","yukselt","baslat"])
+        if let intent = MixerIntent.parse(text) { await perform(intent); return }
         func has(_ phrases:[String])->Bool { phrases.contains { q.contains($0) } }
         if ["rage max","enable rage max","rage max ac","rage max moduna gec","rage max mode","rage","enable rage","rage ac","rage moduna gec","pro","pro mode","pro modu","pro moduna gec","standard","standard mode","standart","standart moduna gec"].contains(q) {
             let studio=StudioState.shared

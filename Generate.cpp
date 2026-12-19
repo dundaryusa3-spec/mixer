@@ -47,6 +47,7 @@ extern "C" int renderSong(const char* folder,const char* json,const char* destin
     if(mode!=LM_MODE_GENERATE||(thinking&&r.task_type=="text2music")){
         stage=1;
         Store store(store_create(EVICT_STRICT),store_free);
+    if (!store) return 13;
         AceLmParams p; ace_lm_default_params(&p);
         p.model_path=lm.c_str(); p.max_batch=1; p.use_batch_cfg=false;
         unique_ptr<AceLm,decltype(&ace_lm_free)> model(ace_lm_load(store.get(),&p),ace_lm_free);
@@ -61,10 +62,12 @@ extern "C" int renderSong(const char* folder,const char* json,const char* destin
     Input src,ref;
     if(!src.load(source)||!ref.load(reference))return 8;
     Store store(store_create(EVICT_STRICT),store_free);
+    if (!store) return 13;
     AceSynthParams p; ace_synth_default_params(&p);
     p.text_encoder_path=emb.c_str();p.dit_path=dit.c_str();p.vae_path=vae.c_str();
     p.adapter_path=*adapter?adapter:nullptr;p.adapter_scale=r.adapter_scale;
     p.use_batch_cfg=false;
+    p.vae_chunk=256; // Bound decoder scratch memory while retaining the 64-frame overlap.
     unique_ptr<AceSynth,decltype(&ace_synth_free)> model(ace_synth_load(store.get(),&p),ace_synth_free);
     if(!model)return 4;
     stage=3;
@@ -111,11 +114,15 @@ extern "C" int renderSong(const char* folder,const char* json,const char* destin
             }
         }
     }
+    src.samples.reset();
+    ref.samples.reset();
+    if (stopFlag) return 11;
     stage=4;
     AceAudio audio{};
     bool mp3=false;WavFormat fmt=WAV_S16;
     if(!audio_parse_format(r.output_format.c_str(),mp3,fmt))return 6;
     bool ok=ace_synth_job_run_vae(model.get(),job.get(),&audio,cancelled,nullptr)==0 && audio.samples;
+    job.reset(); model.reset(); store.reset();
     if(ok&&!stopFlag){
         curve.space(audio.samples,audio.n_samples);
         ok=audio_write(destination,audio.samples,audio.n_samples,48000,r.mp3_bitrate,fmt);
@@ -123,3 +130,4 @@ extern "C" int renderSong(const char* folder,const char* json,const char* destin
     ace_audio_free(&audio);
     return ok?0:6;
 } catch(...){return 7;}
+

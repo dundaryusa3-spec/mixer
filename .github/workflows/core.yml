@@ -31,6 +31,10 @@ jobs:
         run: |
           clang++ -std=c++20 -O2 Kernel/Surgical.cpp Tests/surgical.cpp -o "$RUNNER_TEMP/surgical"
           "$RUNNER_TEMP/surgical"
+      - name: Test bilingual studio commands
+        run: |
+          swiftc -swift-version 6 -parse-as-library iOS/MixerIntent.swift Tests/intent.swift -o "$RUNNER_TEMP/intent"
+          "$RUNNER_TEMP/intent"
       - name: Verify smooth mode retargeting
         run: |
           swiftc -swift-version 6 -parse-as-library iOS/MixerModeTween.swift Tests/mode_tween.swift -o "$RUNNER_TEMP/mode-tween"

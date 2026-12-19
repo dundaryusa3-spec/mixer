@@ -61,7 +61,7 @@ nonisolated enum Engine {
     }
     static func render(json: String, file: URL, planning: Bool, source: String, reference: String, adapter: String) throws {
         try FileManager.default.createDirectory(at: music, withIntermediateDirectories: true)
-        let code = renderSong(folder.path, json, file.path, planning, source, reference, adapter)
+        let code = autoreleasepool { renderSong(folder.path, json, file.path, planning, source, reference, adapter) }
         guard code == 0 else {
             try? FileManager.default.removeItem(at: file)
             throw NSError(domain:"Mixer",code:Int(code),userInfo:[NSLocalizedDescriptionKey:"ACE-Step failed (\(code)). Try a shorter track."])
@@ -79,6 +79,7 @@ nonisolated enum Engine {
     private var automaticDraft = ""
     private var draftStyle = ""
     private var draftLanguage = ""
+    var isAutomaticLyrics:Bool { !lyrics.isEmpty && lyrics == automaticDraft }
     var needsLyrics:Bool {
         guard !options.instrumental, options.mode == "text2music", !style.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {return false}
         if lyrics.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {return true}
@@ -138,6 +139,7 @@ nonisolated enum Engine {
     func file(_ song: Song) -> URL { Engine.music.appending(path: String(song.id.dropFirst(6))) }
     func save() throws { try JSONEncoder().encode(songs).write(to:index, options:.atomic) }
     func remove(_ song: Song) {
+        guard !busy else { return }
         do {
             try FileManager.default.removeItem(at:file(song))
             try? FileManager.default.removeItem(at:Engine.words.appending(path:file(song).deletingPathExtension().lastPathComponent + ".txt"))
@@ -163,6 +165,7 @@ nonisolated enum Engine {
     }
     var missing: [Weight] { items.filter { !Engine.installed($0) } }
     var actionTitle: String {
+        if busy { return "Working…" }
         let bytes = missing.reduce(Int64(0)) { $0 + $1.size }
         if bytes > 0 { return String(format:"Download models · %.2f GB",Double(bytes)/1e9) }
         return options.mode == "edit" ? "Save edited copy" : "Generate · " + options.label
@@ -191,6 +194,7 @@ nonisolated enum Engine {
         } catch { message = error.localizedDescription }
     }
     func restore(_ song:Song) {
+        guard !busy else { return }
         automaticDraft = ""; draftStyle = ""; draftLanguage = ""
         style = song.artistLine; title = song.title
         let key = file(song).deletingPathExtension().lastPathComponent
@@ -221,12 +225,18 @@ nonisolated enum Engine {
     }
     func run(_ purpose:String = "generate") {
         guard !busy else { return }
+        guard (1...300).contains(duration) else { message="Choose a duration between 1 and 300 seconds."; return }
+        if purpose == "generate" && options.mode != "edit" && style.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && missing.isEmpty {
+            message="Describe your sound first."; return
+        }
         busy = true
+        message = "Preparing…"
         resetMixer()
         UIApplication.shared.isIdleTimerDisabled = true
         operation = Task {
             defer { busy=false; operation=nil; phase=""; UIApplication.shared.isIdleTimerDisabled=false }
             do {
+                try Task.checkCancellation()
                 if options.mode != "edit" || purpose != "generate" {
                     guard items.count == 4 else { throw MixError("Model list is missing.") }
                     let needed=missing
@@ -240,6 +250,7 @@ nonisolated enum Engine {
                         return
                     }
                 }
+                try Task.checkCancellation()
                 if (purpose == "generate" || purpose == "lyrics") && needsLyrics { try await draftWords() }
                 if purpose == "lyrics" { return }
                 try await produce(purpose)
@@ -310,18 +321,32 @@ nonisolated enum Engine {
                     return
                 }
             }
-            try FileManager.default.createDirectory(at:Engine.music,withIntermediateDirectories:true)
-            let check=try AVAudioFile(forReading:result)
-            guard check.length>0 else {throw MixError("No audio produced.")}
-            try FileManager.default.moveItem(at:result,to:output)
+            try Task.checkCancellation()
+            let metadata = cfg, words = lyrics
+            let seconds = try await Task.detached(priority:.userInitiated) {
+                try autoreleasepool {
+                    let fm = FileManager.default
+                    try fm.createDirectory(at:Engine.music,withIntermediateDirectories:true)
+                    let check = try AVAudioFile(forReading:result)
+                    let rate = check.processingFormat.sampleRate
+                    guard check.length>0,rate.isFinite,rate>0 else {throw MixError("No audio produced.")}
+                    try fm.createDirectory(at:Engine.words,withIntermediateDirectories:true)
+                    try JSONEncoder().encode(metadata).write(to:Engine.words.appending(path:base+".json"),options:.atomic)
+                    if !words.isEmpty && !metadata.instrumental {
+                        try words.write(to:Engine.words.appending(path:base+".txt"),atomically:true,encoding:.utf8)
+                    }
+                    try fm.moveItem(at:result,to:output)
+                    return Double(check.length)/rate
+                }
+            }.value
             let songTitle=title.isEmpty ? (prompt.isEmpty ? "Edited audio" : String(prompt.prefix(48))) : title
-            let cover=try? Engine.cover(base)
-            let song=Song(id:"mixer-"+output.lastPathComponent,title:songTitle+(total>1 ? " · \(n+1)" : ""),artistLine:prompt.isEmpty ? "Mixer" : prompt,duration:Double(check.length)/check.processingFormat.sampleRate,artwork:cover)
+            let cover = await Task.detached(priority:.utility) { try? Engine.cover(base) }.value
+            let song=Song(id:"mixer-"+output.lastPathComponent,title:songTitle+(total>1 ? " · \(n+1)" : ""),artistLine:prompt.isEmpty ? "Mixer" : prompt,duration:seconds,artwork:cover)
             songs.insert(song,at:0)
-            try save()
-            try FileManager.default.createDirectory(at:Engine.words,withIntermediateDirectories:true)
-            try JSONEncoder().encode(cfg).write(to:Engine.words.appending(path:base+".json"),options:.atomic)
-            if !lyrics.isEmpty && !cfg.instrumental {try lyrics.write(to:Engine.words.appending(path:base+".txt"),atomically:true,encoding:.utf8)}
+            let snapshot = songs, destination = index
+            try await Task.detached(priority:.utility) {
+                try JSONEncoder().encode(snapshot).write(to:destination,options:.atomic)
+            }.value
         }
         message="Saved to My creations."
     }
@@ -447,7 +472,7 @@ extension Engine {
         guard done>0 else {throw MixError("Audio decoding failed.")}
         return Double(done)/rate
     }
-    @MainActor static func cover(_ base:String)throws->Artwork {
+    nonisolated static func cover(_ base:String)throws->Artwork {
         let dir=URL.applicationSupportDirectory.appending(path:"MixerCovers")
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
         let hue=CGFloat.random(in:0...1)
@@ -523,7 +548,8 @@ struct MixerStudio:View {
                     let index=Int(mixerStage())
                     if !state.phase.isEmpty && (1...4).contains(index) {
                         let stages=["","AI planning","Loading audio","Synthesizing","Decoding"]
-                        state.message=stages[index]+" · "+state.phase
+                        let status=stages[index]+" · "+state.phase
+                        if state.message != status { state.message=status }
                     }
                     try? await Task.sleep(for:.seconds(1))
                 }
