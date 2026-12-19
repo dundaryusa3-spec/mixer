@@ -91,7 +91,7 @@ struct TouchStudio: View {
         }
         .padding(.horizontal,16).padding(.top,12)
         .background(MorphAtmosphere(rage:studio.rage,active:look,x:x,y:y,z:z,width:width,bpm:Double(studio.bpm>0 ? studio.bpm:135),playing:running,haptics:haptic,overlay:false).ignoresSafeArea())
-        .preferredColorScheme(studio.rage ? .dark : nil).tint(accent)
+        .tint(accent)
         .animation(.smooth(duration:0.55),value:studio.rage)
         .animation(.smooth(duration:0.55),value:panel)
         .sheet(isPresented:$details,onDismiss:{readSettings()}){MixerStudio(showTracks:false)}

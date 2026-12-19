@@ -185,3 +185,20 @@ if 'func visualSnapshot()' not in (root/dsp).read_text():
                 }
             }
             for j in 0..<n {''')
+
+# Persist the player Morph EQ independently of the selected preset.
+if 'func setMixerMorphEQ' not in (root/player).read_text():
+    edit(player,'    public var mixerSpectrum: SIMD3<Float> {','''    public func setMixerMorphEQ(x: Double, y: Double, z: Double, width: Double) {
+        let bass = Float((y - 0.5) * 16)
+        let treble = Float((x - 0.5) * 16)
+        let presence = Float(z * 3)
+        let spread = Float((width - 0.5) * 4)
+        let gains: [Float] = [bass,bass,bass*0.7,bass*0.3,presence,presence+spread,treble*0.4,treble*0.7,treble,treble]
+        UserDefaults.standard.set(gains.map(Double.init), forKey:"mixer.eq.gains")
+        TransitionDSP.setEqualizer(gains)
+    }
+    public var mixerSpectrum: SIMD3<Float> {''')
+    edit(player,'        let item = AVPlayerItem(asset: asset)','''        if let saved = UserDefaults.standard.array(forKey:"mixer.eq.gains") as? [Double], saved.count == 10 {
+            TransitionDSP.setEqualizer(saved.map(Float.init))
+        }
+        let item = AVPlayerItem(asset: asset)''')

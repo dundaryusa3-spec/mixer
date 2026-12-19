@@ -469,7 +469,6 @@ struct MixerStudio:View {
                 }
             }
             .navigationTitle(state.rage ? "RAGE Studio":"Studio")
-            .preferredColorScheme(state.rage ? .dark:nil)
             .tint(state.rage ? .red:.accentColor)
             .sheet(isPresented:$liked){LikedPicker(rage:state.rage){ url,song in state.useLiked(url,song,referenceOnly:state.importing=="reference") }}
             .toolbar {ToolbarItem(placement:.confirmationAction){ Button("Done"){dismiss()} }}

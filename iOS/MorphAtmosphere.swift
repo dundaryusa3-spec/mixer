@@ -53,7 +53,7 @@ struct MorphAtmosphere: View {
         let hue: Float = rage ? 0.994 : normalized(x)
         return MAFSettings(
             appearance: SIMD4(hue, normalized(y), normalized(z), normalized(width)),
-            display: SIMD4(rage ? 1 : 0, overlay ? 1 : 0, overlay ? attenuate : (scheme == .light && !rage ? -1 : 1), Float(tempo / 60)),
+            display: SIMD4(rage ? 1 : 0, overlay ? 1 : 0, overlay ? attenuate : (scheme == .light ? -1 : 1), Float(tempo / 60)),
             playing: playing, epoch: epoch, still: reduceMotion, audioEnergy: audioEnergy
         )
     }
@@ -61,7 +61,7 @@ struct MorphAtmosphere: View {
     var body: some View {
         ZStack {
             if !overlay {
-                LinearGradient(colors: rage ? [Color(red:0.16,green:0.003,blue:0.018), .black] :
+                LinearGradient(colors: scheme == .light ? [.white,Color(red:0.96,green:0.97,blue:0.99)] : rage ? [Color(red:0.16,green:0.003,blue:0.018), .black] :
                                 (scheme == .light ? [Color(red:0.91,green:0.97,blue:0.98), .white] : [Color(red:0.036,green:0.079,blue:0.095), .black]),
                                startPoint:.topLeading, endPoint:.bottomTrailing)
             }

@@ -16,6 +16,7 @@ private func unitValue(_ value: Double) -> Float {
 
 // x grows right, y grows up. Z is the most recent drag intensity.
 struct FluidPad: View {
+    @Environment(\.colorScheme) private var scheme
     let device: StudioDevice
     @Binding var x: Double
     @Binding var y: Double
@@ -51,12 +52,12 @@ struct FluidPad: View {
 
     var body: some View {
         MetalPadSurface(source: device, links: PadLinks(x:$x,y:$y,z:$z,width:$width),
-                        value:coordinates, rage:rage, appearance:appearance, playback:playback, rate:sampleRate, playerSource:playerSource)
+                        value:coordinates, rage:rage, appearance:appearance, playback:playback, rate:sampleRate, playerSource:playerSource, light:scheme == .light)
             .id(ObjectIdentifier(device))
             .overlay(alignment: .top) {
                 HStack(spacing:7) {
                     Image(systemName:playback ? "play.fill" : (rage ? "flame.fill" : "waveform"))
-                        .foregroundStyle(rage ? Color(red:1,green:0.26,blue:0.19) : .white)
+                        .foregroundStyle(rage ? Color(red:1,green:0.26,blue:0.19) : Color.primary)
                     Text(rage ? "RAGE" : "MORPH").tracking(1.8)
                     Spacer(minLength:4)
                     Text(verbatim:readout)
@@ -64,7 +65,7 @@ struct FluidPad: View {
                 .font(.system(size:11,weight:.semibold,design:.monospaced))
                 .lineLimit(1).minimumScaleFactor(0.72)
                 .padding(.horizontal,18).padding(.top,12)
-                .foregroundStyle(.white.opacity(0.92))
+                .foregroundStyle(Color.primary.opacity(0.92))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
@@ -76,7 +77,7 @@ struct FluidPad: View {
                     }
                 }
                 .font(.system(size: 9,weight:.medium,design:.monospaced))
-                .foregroundStyle(.white.opacity(0.66))
+                .foregroundStyle(Color.primary.opacity(0.66))
                 .padding(.horizontal,16).padding(.bottom,5)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -102,6 +103,7 @@ private struct MetalPadSurface: UIViewRepresentable {
     let rage,appearance,playback: Bool
     let rate: Double
     let playerSource: (() -> [Float])?
+    let light: Bool
     func makeUIView(context: Context) -> FluidDisplay {
         let display = FluidDisplay(frame:.zero,device:MTLCreateSystemDefaultDevice())
         display.playerSource = playerSource
@@ -109,6 +111,7 @@ private struct MetalPadSurface: UIViewRepresentable {
         return display
     }
     func updateUIView(_ view: FluidDisplay,context: Context) {
+        view.light = light
         view.updateExternal(links,value:value,rage:rage,appearance:appearance,playback:playback)
     }
     static func dismantleUIView(_ view: FluidDisplay, coordinator: ()) { view.shutdown() }
@@ -324,6 +327,7 @@ private struct FluidUniforms {
 
 private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
     var playerSource: (() -> [Float])?
+    var light = false
     private var links: PadLinks?
     private let padGesture = PadGesture(target:nil,action:nil)
     private var rage = false, appearance = false, playback = false
@@ -595,7 +599,7 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
             history:SIMD4(Float(latestRow),Float(ridges),binHz,dt*60),
             screen:SIMD4(Float(drawableSize.width),Float(drawableSize.height),active || playback ? 1:0,reduced ? 0:1),
             morph:SIMD4(intensity,stereo,rage ? 1:0,appearance ? 1:0),
-            theme:SIMD4(target.x,target.y,playback ? 1:0,Float(trail.count*3)))
+            theme:SIMD4(target.x,target.y,light ? 2 : (playback ? 1:0),Float(trail.count*3)))
         let next=1-phase
         kernel.setComputePipelineState(gpu.step)
         kernel.setTexture(gpu.pressure[phase],index:0)
