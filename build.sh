@@ -16,7 +16,7 @@ if [ ! -f tailwind.js ]; then
  curl -fsSL --retry 4 https://cdn.tailwindcss.com/3.4.17 -o tailwind.js
 fi
 bash web.sh
-cmake -S . -B ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO -DGGML_METAL=ON -DGGML_BLAS=OFF -DGGML_ACCELERATE=ON
+cmake -S . -B ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO -DGGML_METAL=ON -DGGML_BLAS=OFF -DGGML_ACCELERATE=ON
 cmake --build ios --config Release --target AcePhone -- -quiet CODE_SIGNING_ALLOWED=NO
 app=$(find ios -type d -name AcePhone.app -print -quit)
 test -f "$app/AcePhone"

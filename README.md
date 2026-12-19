@@ -1,6 +1,6 @@
 # Mixer • ACE-Step on iPhone
 
-Experimental on-device iOS port. The iOS source and build workflow are on the [ace-step-ios branch](https://github.com/dundaryusa3-spec/mixer/tree/ace-step-ios). The original [fspecii/ace-step-ui](https://github.com/fspecii/ace-step-ui) revision a1fdf91829ec6f7b98844f80e323529cd155dbf2 is fetched unchanged during the build. The iPhone host replaces the desktop server for supported operations.
+Experimental on-device iOS 26+ port. The iOS source and build workflow are on the [ace-step-ios branch](https://github.com/dundaryusa3-spec/mixer/tree/ace-step-ios). The original [fspecii/ace-step-ui](https://github.com/fspecii/ace-step-ui) revision a1fdf91829ec6f7b98844f80e323529cd155dbf2 is fetched unchanged during the build. The iPhone host replaces the desktop server for supported operations.
 
 Run the **iPhone IPA** workflow on ace-step-ios. Download the artifact, extract the unsigned IPA and sign it with your own iOS credentials. On first launch accept the 3.80 GB model download. Leave the app in the foreground. Try a 30-second instrumental before longer tracks. Generated MP3/WAV files appear under Music in the app's Files folder.
 
