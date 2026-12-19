@@ -116,7 +116,7 @@ if 'public var mixerSpectrum' not in (root/player).read_text():
     private func giveLoadedSongsChannels() {''')
 dsp='KodaCore/Sources/KodaCore/Playback/AutoMix/TransitionDSP.swift'
 if 'var spectrum = SIMD3' not in (root/dsp).read_text():
-    edit(dsp,'        var peak: Float = 0','        var spectrum = SIMD3<Float>.zero\n        var peak: Float = 0')
+    edit(dsp,'        var peak: Float = 0\n        var rms: Float = 0','        var spectrum = SIMD3<Float>.zero\n        var peak: Float = 0\n        var rms: Float = 0')
     edit(dsp,'    private var equalizerVersion = -1','    private var visualLow: Float = 0\n    private var visualMid: Float = 0\n    private var equalizerVersion = -1')
     edit(dsp,'        let meter = Meter(peak: peak,','''        var energy = SIMD3<Float>.zero
         var count = 0
