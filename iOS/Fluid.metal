@@ -95,7 +95,10 @@ fragment half4 liquid(Pixel inputPixel [[stage_in]],constant Controls& c [[buffe
     float2 p=uv+pressure*.085f*(.24f+.76f*pane)*c.screen.w;
     float refraction=(.017f+.058f*glass+.046f*c.band.x+.02f*power);
     p+=pane*q*refraction*exp(-abs(edge)*27.f);
-    p.x+=sin(5.5f*p.y+t)*(.042f+.085f*c.band.x)*c.screen.w;
+    float2 warp=float2(sin(5.5f*p.y+t*1.7f),cos(6.3f*p.x-t*1.33f));
+    float2 vort=p-float2(.5f+.12f*sin(t*.7f),.44f+.11f*cos(t*.9f));
+    float spin=(.28f+.40f*c.band.y)*exp(-dot(vort,vort)*7.f);
+    p+=(warp*float2(.043f+.085f*c.band.x,.036f+.070f*c.band.y)+float2(-vort.y,vort.x)*spin)*c.screen.w;
     float3 accent=pigment(c,.5f);
     float3 color;
     if (rage) {
@@ -214,4 +217,5 @@ fragment half4 glow(Mesh p [[stage_in]],float2 uv [[point_coord]]) {
     float2 q=uv-.5f;
     return half4(half3(p.color.xyz),half(p.color.w*exp(-dot(q,q)*21.f)));
 }
+
 

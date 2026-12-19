@@ -386,8 +386,11 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
             UIAccessibilityCustomAction(name:"Narrower",target:self,selector:#selector(narrower))
         ]
         binHz = rate.isFinite && (8_000...384_000).contains(rate) ? Float(rate/2048) : 48_000/2048
-        guard let device,let analyzer = FFTReader(source) else {fail("Metal or spectrum analyzer unavailable");return}
-        reader = analyzer
+        guard let device else {fail("Metal unavailable");return}
+        if playerSource == nil {
+            guard let analyzer = FFTReader(source) else {fail("Spectrum analyzer unavailable");return}
+            reader = analyzer
+        }
         delegate = self
         pipelineTask = Task { [weak self] in
             do {
@@ -401,7 +404,8 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         let scale = min(1.25, 720 / max(1,max(bounds.width,bounds.height)))
-        drawableSize = CGSize(width:max(1,bounds.width*scale),height:max(1,bounds.height*scale))
+        let pixels = CGSize(width:max(1,(bounds.width*scale).rounded()),height:max(1,(bounds.height*scale).rounded()))
+        if drawableSize != pixels { drawableSize = pixels }
     }
     override func didMoveToWindow(){
         super.didMoveToWindow()
@@ -545,7 +549,7 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
         return max(0,min(1,(10*log10(max(1e-10,energy/1.5))+65)/65))
     }
     func draw(in view:MTKView){
-        guard let gpu,let reader,drawableSize.width>0,drawableSize.height>0 else {return}
+        guard let gpu,drawableSize.width>0,drawableSize.height>0 else {return}
         let gate=gpu.available[slot]
         guard gate.wait(timeout:.now()) == .success else {return}
         var submitted=false
@@ -572,7 +576,7 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
         let data=gpu.slots[slot]
         let values=data.contents().assumingMemoryBound(to:Float.self)
         var fresh=false
-        if let end=reader.copy(to:values),end != sampleIndex {
+        if let end=reader?.copy(to:values),end != sampleIndex {
             sampleIndex=end
             lastData=now
             fresh=true
@@ -648,4 +652,5 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
     }
 }
 #endif
+
 

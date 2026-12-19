@@ -18,6 +18,7 @@ struct MorphAtmosphere: View {
     let haptics: Bool
     let overlay: Bool
     let audioEnergy: Float?
+    let spectrumSource: (() -> SIMD3<Float>)?
 
     @AppStorage("mixer.rage.max") private var rageMax = false
     @Environment(\.scenePhase) private var scene
@@ -29,7 +30,7 @@ struct MorphAtmosphere: View {
     @State private var pulse = 0
 
     init(rage: Bool, active: Bool, x: Double, y: Double, z: Double, width: Double,
-         bpm: Double, playing: Bool, haptics: Bool, overlay: Bool, audioEnergy: Float? = nil) {
+         bpm: Double, playing: Bool, haptics: Bool, overlay: Bool, audioEnergy: Float? = nil, spectrumSource: (() -> SIMD3<Float>)? = nil) {
         self.rage = rage
         self.active = active
         self.x = x
@@ -41,6 +42,7 @@ struct MorphAtmosphere: View {
         self.haptics = haptics
         self.overlay = overlay
         self.audioEnergy = audioEnergy
+        self.spectrumSource = spectrumSource
     }
 
     private var tempo: Double { bpm.isFinite && bpm > 0 ? min(260, max(30, bpm)) : 120 }
@@ -55,7 +57,7 @@ struct MorphAtmosphere: View {
         return MAFSettings(
             appearance: SIMD4(hue, normalized(y), normalized(z), normalized(width)),
             display: SIMD4(rageMax && rage ? 2 : (rage ? 1 : 0), overlay ? 1 : 0, overlay ? attenuate : (scheme == .light ? -1 : 1), Float(tempo / 60)),
-            playing: playing, epoch: epoch, still: reduceMotion, audioEnergy: audioEnergy
+            playing: playing, epoch: epoch, still: reduceMotion, audioEnergy: audioEnergy, spectrumSource: spectrumSource
         )
     }
 
@@ -98,6 +100,7 @@ private struct MAFSettings {
     var epoch: Double
     var still: Bool
     var audioEnergy: Float?
+    var spectrumSource: (() -> SIMD3<Float>)?
 }
 
 private struct MAFSurface: UIViewRepresentable {
@@ -121,6 +124,8 @@ private final class MAFView: MTKView, @preconcurrency MTKViewDelegate {
     private var settings: MAFSettings?
     private let born = CACurrentMediaTime()
     private let slots = DispatchSemaphore(value: 2)
+    private var smoothed = SIMD3<Float>.zero
+    private var lastFrame = CACurrentMediaTime()
 
     func begin(_ value: MAFSettings) {
         isPaused = true
@@ -191,14 +196,31 @@ private final class MAFView: MTKView, @preconcurrency MTKViewDelegate {
         let now = CACurrentMediaTime()
         let motion: Float = settings.still ? 0 : Float(now-born)
         let phase = (max(0,now-settings.epoch) * Double(settings.display.w)).truncatingRemainder(dividingBy:1)
-        let beat: Float = settings.playing && !settings.still ? (settings.audioEnergy.map { min(1,max(0,$0*4)) } ?? Float(exp(-6.5*phase))) : 0
+        let dt = Float(min(0.05,max(0.001,now-lastFrame)))
+        lastFrame = now
+        var target = SIMD3<Float>.zero
+        if settings.playing && !settings.still {
+            if let read = settings.spectrumSource {
+                let raw = read()
+                target = SIMD3(min(1,max(0,raw.x*5)),min(1,max(0,raw.y*6)),min(1,max(0,raw.z*9)))
+            } else {
+                target.x = settings.audioEnergy.map { min(1,max(0,$0*4)) } ?? Float(exp(-6.5*phase))
+            }
+        }
+        for i in 0..<3 {
+            let time: Float = target[i] > smoothed[i] ? 0.018 : 0.16
+            smoothed[i] += (target[i]-smoothed[i])*(1-exp(-dt/time))
+        }
+        let beat = smoothed.x
         var a = settings.appearance
         var b = settings.display
         var c = SIMD4<Float>(motion,beat,Float(drawableSize.width),Float(drawableSize.height))
+        var audio = SIMD4(smoothed.x,smoothed.y,smoothed.z,0)
         encoder.setRenderPipelineState(pipeline.state)
         encoder.setFragmentBytes(&a,length:16,index:0)
         encoder.setFragmentBytes(&b,length:16,index:1)
         encoder.setFragmentBytes(&c,length:16,index:2)
+        encoder.setFragmentBytes(&audio,length:16,index:3)
         encoder.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:3)
         encoder.endEncoding()
         cmd.addCompletedHandler { _ in gate.signal() }
@@ -259,7 +281,8 @@ private nonisolated final class MAFPipeline: @unchecked Sendable {
     fragment half4 morphMist(float4 position [[position]],
                              constant float4 &look [[buffer(0)]],
                              constant float4 &flags [[buffer(1)]],
-                             constant float4 &clockData [[buffer(2)]]) {
+                             constant float4 &clockData [[buffer(2)]],
+                             constant float4 &audio [[buffer(3)]]) {
         float2 uv = position.xy/clockData.zw;
         float2 edge = min(uv,1.0f-uv);
         float spread=0.16f+0.20f*look.w+0.22f*clockData.y;
@@ -269,20 +292,29 @@ private nonisolated final class MAFPipeline: @unchecked Sendable {
         if(overlay && fringe<=0.001f) return half4(0.0h);
         float rage=min(1.0f,flags.x);
         float intensity=mix(0.19f,0.83f,look.y)+0.24f*rage;
-        float t=clockData.x*(0.095f+0.31f*look.z);
-        float pulse=clockData.y*(0.25f+0.16f*look.z);
-        float2 p=(uv-0.5f)*float2(3.15f,3.15f*clockData.w/clockData.z);
-        p.y+=0.4f*t;
-        float a=grain(p+float2(0.22f*t,2.3f));
-        float b=grain(float2(1.68f*p.x-0.5f*p.y,0.52f*p.x+1.31f*p.y)+a*1.9f-t*0.47f);
-        float c=b;
-        float folded=0.62f*a+0.29f*b+0.09f*c;
-        float side=uv.x<0.5f?1.0f:-1.0f;
-        float flow=sin(uv.y*6.6f+side*1.45f+t+folded*4.0f);
-        float ribbon=edge.x/spread - 0.22f - 0.22f*flow - 1.5f*(folded-0.49f) - pulse*0.45f;
-        float thin=exp(-ribbon*ribbon*14.0f);
-        float smoke=exp(-ribbon*ribbon*3.0f)*(0.42f+0.58f*b);
-        float rim=exp(-edge.x*(6.4f-2.8f*look.w))*(0.4f+0.9f*folded);
+        float t=clockData.x*(0.72f+0.42f*look.z);
+        float pulse=audio.x*(0.30f+0.20f*look.z);
+        float aspect=clockData.z/max(1.0f,clockData.w);
+        float2 p=(uv-0.5f)*float2(3.7f*aspect,3.7f);
+        // Two independent travelling fields plus a moving vortex: continuous XY flow.
+        float2 drift=float2(sin(t*0.61f),cos(t*0.47f))*0.64f;
+        float2 core=float2(0.36f*sin(t*0.37f),0.44f*cos(t*0.43f));
+        float2 rel=p-core;
+        float swirl=(0.78f+0.55f*audio.x)*exp(-dot(rel,rel)*0.5f);
+        float ca=cos(swirl),sa=sin(swirl);
+        float2 spun=float2(ca*rel.x-sa*rel.y,sa*rel.x+ca*rel.y)+core;
+        float2 warp=float2(sin(spun.y*2.8f+t*1.08f),cos(spun.x*3.4f-t*0.91f));
+        p=spun+drift+warp*(0.25f+0.23f*audio.y);
+        float a=grain(p+float2(0.34f*t,-0.21f*t));
+        float b=grain(float2(1.59f*p.x-0.69f*p.y,0.69f*p.x+1.59f*p.y)+float2(a*1.4f,-a*1.2f)+float2(-0.28f*t,0.39f*t));
+        float folded=0.62f*a+0.38f*b;
+        float flow=sin(p.x*3.7f+p.y*4.1f+folded*5.4f-t*1.4f);
+        float crossFlow=cos(p.y*4.8f-p.x*2.3f+t*1.1f+b*3.0f);
+        float ribbon=flow+0.40f*crossFlow-pulse*0.32f;
+        float thin=exp(-ribbon*ribbon*(13.0f+5.0f*audio.z));
+        float smoke=exp(-ribbon*ribbon*2.7f)*(0.35f+0.65f*b);
+        float rim=0.29f+0.71f*fringe;
+        rim*=0.42f+0.74f*folded;
         float spark=0.0f;
         float3 deep=mix(hue(look.x-0.06f),float3(0.79f,0.002f,0.046f),rage);
         float3 bright=mix(hue(look.x+0.035f),float3(1.0f,0.025f,0.028f),rage);
@@ -296,14 +328,17 @@ private nonisolated final class MAFPipeline: @unchecked Sendable {
             float3 tone=saturate(bright*0.72f+light*0.65f);
             return half4(half3(tone*alpha),half(alpha));
         }
-        float vignette=0.3f+0.7f*smoothstep(0.08f,0.47f,abs(uv.x-0.5f));
+        float vignette=0.38f+0.62f*smoothstep(0.08f,0.49f,length((uv-0.5f)*float2(1.0f,0.8f)));
         float3 black=mix(float3(0.024f,0.025f,0.043f),float3(0.029f,0.004f,0.011f),rage);
         if(flags.z<0.0f) {
             float3 paper=float3(0.96f,0.98f,0.99f);
-            return half4(half3(saturate(paper-light*vignette*0.28f-deep*0.025f*folded)),1.0h);
+            float strength=max(light.r,max(light.g,light.b));
+            float3 pigment=saturate(light/max(0.001f,strength));
+            return half4(half3(mix(paper,0.25f+0.64f*pigment,saturate(strength*vignette*0.48f))),1.0h);
         }
         return half4(half3(saturate(black+light*vignette+deep*0.028f*folded)),1.0h);
     }
     """
 }
 #endif
+

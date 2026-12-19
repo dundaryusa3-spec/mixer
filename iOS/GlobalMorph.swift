@@ -54,14 +54,12 @@ struct MixerPlayerAtmosphere: View {
 
     var body: some View {
         if look.active {
-            TimelineView(.animation(minimumInterval:1.0/30,paused:!playback.audible)) { _ in
             MorphAtmosphere(rage: look.rage, active: true,
                             x: look.x, y: look.y, z: look.z, width: look.width,
                             bpm: look.tempo, playing: playback.audible,
-                            haptics: look.haptics, overlay: overlay, audioEnergy: playback.player.mixerSpectrum.x)
+                            haptics: look.haptics, overlay: overlay, spectrumSource: { playback.player.mixerSpectrum })
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
-            }
         }
     }
 }
@@ -92,4 +90,5 @@ struct MixerCoverLook: ViewModifier {
     }
 }
 #endif
+
 

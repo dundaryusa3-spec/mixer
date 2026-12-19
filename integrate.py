@@ -148,11 +148,31 @@ if 'public var mixerVisualPCM' not in (root/player).read_text():
     }
     public var mixerSpectrum: SIMD3<Float> {''')
 if 'func visualSnapshot()' not in (root/dsp).read_text():
-    edit(dsp,'import AudioToolbox','import AudioToolbox\nimport Accelerate')
+    edit(dsp,'import AudioToolbox','import AudioToolbox\nimport Accelerate\nimport Dispatch')
     edit(dsp,'    private var visualLow: Float = 0','''    private let visualBuffer = OSAllocatedUnfairLock(initialState: [Float](repeating:0,count:2048))
     private let visualFFT = vDSP_create_fftsetup(11, FFTRadix(kFFTRadix2))
     deinit { if let visualFFT { vDSP_destroy_fftsetup(visualFFT) } }
+    private let visualMailbox = OSAllocatedUnfairLock(initialState: (running: false, result: [Float]()))
+    private let visualQueue = DispatchQueue(label: "com.mixer.player.fft", qos: .userInitiated)
     func visualSnapshot() -> [Float] {
+        let state = visualMailbox.withLock { box -> (Bool, [Float]) in
+            let launch = !box.running
+            if launch { box.running = true }
+            return (launch,box.result)
+        }
+        if state.0 {
+            visualQueue.async { [weak self] in
+                guard let self else { return }
+                let fresh = self.computeVisualSnapshot()
+                self.visualMailbox.withLock { box in
+                    box.result = fresh
+                    box.running = false
+                }
+            }
+        }
+        return state.1
+    }
+    private func computeVisualSnapshot() -> [Float] {
         let pcm = visualBuffer.withLock { $0.map { $0 } }
         guard let fft = visualFFT else { return [] }
         var window = [Float](repeating:0,count:2048)
