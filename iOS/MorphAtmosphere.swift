@@ -152,7 +152,7 @@ private final class MAFView: MTKView, @preconcurrency MTKViewDelegate {
             isPaused = true
             return
         }
-        let frameRate = settings.playing ? 120 : 30
+        let frameRate = 120
         preferredFramesPerSecond = min(frameRate, window?.windowScene?.screen.maximumFramesPerSecond ?? 60)
         isPaused = settings.still
         enableSetNeedsDisplay = settings.still
@@ -166,7 +166,7 @@ private final class MAFView: MTKView, @preconcurrency MTKViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         // Keep the atmospheric layer cheap. The controls above it retain native resolution.
-        let scale = min(1.45, 1440 / max(1, max(bounds.width, bounds.height)))
+        let scale = min(0.85, 720 / max(1, max(bounds.width, bounds.height)))
         let pixels = CGSize(width:max(1,(bounds.width * scale).rounded()),
                             height:max(1,(bounds.height * scale).rounded()))
         if drawableSize != pixels { drawableSize = pixels }
@@ -274,7 +274,7 @@ private nonisolated final class MAFPipeline: @unchecked Sendable {
         p.y+=0.4f*t;
         float a=grain(p+float2(0.22f*t,2.3f));
         float b=grain(float2(1.68f*p.x-0.5f*p.y,0.52f*p.x+1.31f*p.y)+a*1.9f-t*0.47f);
-        float c=grain(p*3.6f+float2(b,a)*2.45f+t*0.32f);
+        float c=b;
         float folded=0.62f*a+0.29f*b+0.09f*c;
         float side=uv.x<0.5f?1.0f:-1.0f;
         float flow=sin(uv.y*6.6f+side*1.45f+t+folded*4.0f);
@@ -282,7 +282,7 @@ private nonisolated final class MAFPipeline: @unchecked Sendable {
         float thin=exp(-ribbon*ribbon*14.0f);
         float smoke=exp(-ribbon*ribbon*3.0f)*(0.42f+0.58f*b);
         float rim=exp(-edge.x*(6.4f-2.8f*look.w))*(0.4f+0.9f*folded);
-        float spark=ember(float2(uv.x,uv.y*clockData.w/clockData.z),t*1.9f);
+        float spark=0.0f;
         float3 deep=mix(hue(look.x-0.06f),float3(0.79f,0.002f,0.046f),rage);
         float3 bright=mix(hue(look.x+0.035f),float3(1.0f,0.025f,0.028f),rage);
         float3 hot=mix(mix(hue(look.x+0.095f),float3(1.0f),0.42f),float3(1.0f,0.38f,0.095f),rage);

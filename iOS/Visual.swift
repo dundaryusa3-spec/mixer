@@ -1,6 +1,7 @@
 #if os(iOS)
 import Foundation
 import SwiftUI
+import KodaCore
 import UIKit
 #if canImport(UIKit.UIGestureRecognizerSubclass)
 import UIKit.UIGestureRecognizerSubclass
@@ -23,10 +24,11 @@ struct FluidPad: View {
     @Binding var width: Double
     let rage, appearance, playback: Bool
     let sampleRate: Double
+    let playerSource: Player?
     init(device: StudioDevice, x: Binding<Double>, y: Binding<Double>,
          z: Binding<Double> = .constant(0.5), width: Binding<Double> = .constant(0.5),
          rage: Bool = false, appearance: Bool = false, playback: Bool = false,
-         sampleRate: Double = 48_000) {
+         sampleRate: Double = 48_000, playerSource: Player? = nil) {
         self.device = device
         _x = x
         _y = y
@@ -36,6 +38,7 @@ struct FluidPad: View {
         self.appearance = appearance
         self.playback = playback
         self.sampleRate = sampleRate
+        self.playerSource = playerSource
     }
 
     private var coordinates: SIMD4<Float> {
@@ -49,7 +52,7 @@ struct FluidPad: View {
 
     var body: some View {
         MetalPadSurface(source: device, links: PadLinks(x:$x,y:$y,z:$z,width:$width),
-                        value:coordinates, rage:rage, appearance:appearance, playback:playback, rate:sampleRate)
+                        value:coordinates, rage:rage, appearance:appearance, playback:playback, rate:sampleRate, playerSource:playerSource)
             .id(ObjectIdentifier(device))
             .overlay(alignment: .top) {
                 HStack(spacing:7) {
@@ -99,8 +102,10 @@ private struct MetalPadSurface: UIViewRepresentable {
     let value: SIMD4<Float>
     let rage,appearance,playback: Bool
     let rate: Double
+    let playerSource: Player?
     func makeUIView(context: Context) -> FluidDisplay {
         let display = FluidDisplay(frame:.zero,device:MTLCreateSystemDefaultDevice())
+        display.playerSource = playerSource
         display.start(source:source,rate:rate)
         return display
     }
@@ -319,6 +324,7 @@ private struct FluidUniforms {
 }
 
 private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
+    var playerSource: Player?
     private var links: PadLinks?
     private let padGesture = PadGesture(target:nil,action:nil)
     private var rage = false, appearance = false, playback = false
@@ -355,6 +361,7 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
         isPaused = true
         colorPixelFormat = .bgra8Unorm
         framebufferOnly = true
+        autoResizeDrawable = false
         preferredFramesPerSecond = 120
         clearColor = MTLClearColorMake(0.015,0.02,0.05,1)
         backgroundColor = UIColor(white:0.04,alpha:1)
@@ -383,6 +390,11 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
                 self.isPaused = self.window == nil
             } catch {self?.fail(error.localizedDescription)}
         }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let scale = min(1.25, 720 / max(1,max(bounds.width,bounds.height)))
+        drawableSize = CGSize(width:max(1,bounds.width*scale),height:max(1,bounds.height*scale))
     }
     override func didMoveToWindow(){
         super.didMoveToWindow()
@@ -559,6 +571,18 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
             fresh=true
             latestRow=(latestRow+1)%gpu.rows.height
             ridges=min(ridges+1,gpu.rows.height)
+        }
+        if let playerSource {
+            let pcm = playerSource.mixerVisualPCM
+            if pcm.count == 3073 {
+                pcm.withUnsafeBufferPointer { src in
+                    if let base = src.baseAddress { values.update(from:base,count:3073) }
+                }
+                fresh = true
+                lastData = now
+                latestRow = (latestRow+1)%gpu.rows.height
+                ridges = min(ridges+1,gpu.rows.height)
+            }
         }
         if now-lastData>0.12 {memset(values,0,data.length)}
         let bands=SIMD3<Float>(band(values,20,60),band(values,200,3000),band(values,6000,19000))

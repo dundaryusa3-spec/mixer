@@ -138,3 +138,50 @@ if 'var spectrum = SIMD3' not in (root/dsp).read_text():
         let meter = Meter(spectrum: spectrum, peak: peak,''')
 if 'private var showsMotionArt: Bool { false }' not in (root/now).read_text():
     edit(now,'private var showsMotionArt: Bool { hasTallArt && (isWide || panel == .artwork) }','private var showsMotionArt: Bool { false }')
+
+# Original Metal visualizer playback input.
+if 'public var mixerVisualPCM' not in (root/player).read_text():
+    edit(player,'    public var mixerSpectrum: SIMD3<Float> {','''    public var mixerVisualPCM: [Float] {
+        guard wantsToPlay, !isBuffering, let item = avPlayer.currentItem,
+              let channel = TransitionDSP.of(item) else { return [] }
+        return channel.visualSnapshot()
+    }
+    public var mixerSpectrum: SIMD3<Float> {''')
+if 'func visualSnapshot()' not in (root/dsp).read_text():
+    edit(dsp,'import AudioToolbox','import AudioToolbox\nimport Accelerate')
+    edit(dsp,'    private var visualLow: Float = 0','''    private let visualBuffer = OSAllocatedUnfairLock(initialState: [Float](repeating:0,count:2048))
+    private let visualFFT = vDSP_create_fftsetup(11, FFTRadix(kFFTRadix2))
+    deinit { if let visualFFT { vDSP_destroy_fftsetup(visualFFT) } }
+    func visualSnapshot() -> [Float] {
+        let pcm = visualBuffer.withLock { $0.map { $0 } }
+        guard let fft = visualFFT else { return [] }
+        var window = [Float](repeating:0,count:2048)
+        vDSP_hann_window(&window,2048,Int32(vDSP_HANN_NORM))
+        var real = [Float](repeating:0,count:1024)
+        var imag = real
+        for j in 0..<1024 {
+            real[j] = pcm[2*j]*window[2*j]
+            imag[j] = pcm[2*j+1]*window[2*j+1]
+        }
+        var result = [Float](repeating:0,count:3073)
+        real.withUnsafeMutableBufferPointer { r in
+            imag.withUnsafeMutableBufferPointer { q in
+                var split = DSPSplitComplex(realp:r.baseAddress!,imagp:q.baseAddress!)
+                vDSP_fft_zrip(fft,&split,1,11,FFTDirection(FFT_FORWARD))
+                result[0] = abs(r[0])/2048
+                result[1024] = abs(q[0])/2048
+                for j in 1..<1024 { result[j] = hypot(r[j],q[j])/2048 }
+            }
+        }
+        for j in 0..<2048 { result[1025+j] = pcm[j] }
+        return result
+    }
+    private var visualLow: Float = 0''')
+    edit(dsp,'            for j in 0..<n {','''            _ = visualBuffer.withLockIfAvailable { ring in
+                let k = min(n,2048)
+                if k > 0 {
+                    for j in 0..<(2048-k) { ring[j] = ring[j+k] }
+                    for j in 0..<k { ring[2048-k+j] = data[(n-k+j)*stride] }
+                }
+            }
+            for j in 0..<n {''')
