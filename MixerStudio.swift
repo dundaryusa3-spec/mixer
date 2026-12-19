@@ -318,7 +318,7 @@ private nonisolated struct MixOptions: Codable, Sendable {
 }
 
 private extension Engine {
-    static func clip(_ input:URL,to output:URL,config:MixOptions)throws->Double {
+    nonisolated static func clip(_ input:URL,to output:URL,config:MixOptions)throws->Double {
         let file=try AVAudioFile(forReading:input)
         let rate=file.processingFormat.sampleRate
         let channels=Int(file.processingFormat.channelCount)
