@@ -48,30 +48,33 @@ struct MixerRootLook: ViewModifier {
     }
 }
 
-struct MixerPlayerAtmosphere: View {
-    let overlay: Bool
+struct MixerPlainPlayer: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scene
+    @State private var pulse = 0
     private var look = MixerLook()
     private var playback = MixerPlayback()
-    init(overlay: Bool) { self.overlay = overlay }
+    private var tempo: Double {
+        scene == .active && look.haptics && playback.audible ? look.tempo : 0
+    }
 
     var body: some View {
-        if look.active {
-            MorphAtmosphere(rage: look.rage, active: true,
-                            x: look.x, y: look.y, z: look.z, width: look.width,
-                            bpm: look.tempo, playing: playback.audible,
-                            haptics: look.haptics, overlay: overlay, spectrumSource: { playback.player.mixerSpectrum })
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-        }
-    }
-}
-
-struct MixerMeshVisibility: ViewModifier {
-    private var look = MixerLook()
-    init() {}
-
-    func body(content: Content) -> some View {
-        if !look.active { content }
+        (scheme == .light ? Color.white : Color.black)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .task(id: tempo) {
+                let rate = tempo
+                guard rate > 0 else { return }
+                let clock = ContinuousClock()
+                var next = clock.now
+                while !Task.isCancelled {
+                    repeat { next = next.advanced(by: .seconds(60 / rate)) } while next <= clock.now
+                    do { try await clock.sleep(until: next, tolerance: .milliseconds(3)) }
+                    catch { return }
+                    if !Task.isCancelled && next.duration(to: clock.now) < .milliseconds(45) { pulse &+= 1 }
+                }
+            }
+            .sensoryFeedback(.impact(weight: .light, intensity: look.rage ? 0.59 : 0.31), trigger: pulse)
     }
 }
 

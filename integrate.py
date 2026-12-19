@@ -88,15 +88,28 @@ now='Koda/Player/NowPlayingView.swift'
 if 'MixerRootLook(' not in (root/phone).read_text():
     edit(phone, '        phone\n        #else',
          '        phone.modifier(MixerRootLook(suspended: showsNowPlaying))\n        #else')
-if 'MixerMeshVisibility(' not in (root/now).read_text():
-    mesh='            MeshBackground(palette: app.nowPlayingPalette.palette, isAnimating: player.wantsToPlay && app.settings.animatesPlayerBackground)'
-    edit(now,mesh,mesh+'\n            #if os(iOS)\n                .modifier(MixerMeshVisibility())\n            #endif')
-if 'MixerPlayerAtmosphere(' not in (root/now).read_text():
-    layout='            if isWide { wideLayout } else { tallLayout }'
-    edit(now,layout,'''            #if os(iOS)
-            MixerPlayerAtmosphere(overlay: showsMotionArt)
-            #endif
-'''+layout)
+if 'MixerPlainPlayer()' not in (root/now).read_text():
+    source=(root/now).read_text()
+    start=source.index('            MeshBackground(')
+    end=source.index('            if isWide { wideLayout',start)
+    edit(now,source[start:end],'''            #if os(iOS)
+            MixerPlainPlayer()
+            #else
+'''+source[start:end]+'''            #endif
+''')
+    edit(now,r'''        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)''',r'''        #if os(iOS)
+        .foregroundStyle(Color.primary)
+        #else
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        #endif''')
+    for file in (now,'Koda/Player/Scrubber.swift'):
+        f=root/file
+        f.write_text(f.read_text().replace('.white.opacity(', 'Color.primary.opacity(')
+                     .replace('liked ? Color.pink : .white','liked ? Color.pink : Color.primary')
+                     .replace('view.tintColor = .white','view.tintColor = .label')
+                     .replace('.shadow(color: .black.opacity(big ? (isLoadingSong ? 0.2 : 0.35) : 0.25), radius: big ? 30 : 8, y: big ? 18 : 4)', '.shadow(color: .clear, radius: 0)'))
 if 'MixerCoverLook(' not in (root/now).read_text():
     cover='            .matchedGeometryEffect(id: "artwork", in: artworkSpace, isSource: false)'
     edit(now,cover,'''            #if os(iOS)
