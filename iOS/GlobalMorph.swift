@@ -69,7 +69,7 @@ struct MixerPlainPlayer: View {
     }
 
     var body: some View {
-        MixerMist()
+        MixerFrost()
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .task(id: tempo) {

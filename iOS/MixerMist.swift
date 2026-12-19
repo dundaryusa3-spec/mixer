@@ -1,10 +1,24 @@
 #if os(iOS)
 import SwiftUI
 
-struct MixerMist: View {
+struct MixerFrost: View {
     @Environment(\.colorScheme) private var scheme
 
-    var warmth: Double = 0.5
+    var body: some View {
+        ZStack {
+            scheme == .dark ? Color(red: 28.0/255, green: 28.0/255, blue: 30.0/255) : Color.white
+            LinearGradient(colors: [.clear, Color.primary.opacity(0.055), .clear],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                .blur(radius: 32)
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct MixerMist: View {
+    @Environment(\.colorScheme) private var scheme
 
     #if canImport(KodaCore)
     @Environment(AppModel.self) private var app
@@ -34,7 +48,6 @@ struct MixerMist: View {
     var body: some View {
         let dark = scheme == .dark
         let mesh = colors
-        let bias = min(1, max(-1, warmth * 2 - 1))
         ZStack {
             Self.dusk[3]
             MeshGradient(width: 3, height: 3, points: [
@@ -46,10 +59,6 @@ struct MixerMist: View {
             .blur(radius: 22)
             .animation(.easeInOut(duration: 1.65), value: mesh)
             if !dark { Color.white.opacity(0.82) }
-            Color(red: 0.14, green: 0.37, blue: 0.95)
-                .opacity(max(0, -bias) * (dark ? 0.26 : 0.14))
-            Color(red: 0.94, green: 0.39, blue: 0.15)
-                .opacity(max(0, bias) * (dark ? 0.23 : 0.14))
         }
         .clipped()
         .allowsHitTesting(false)

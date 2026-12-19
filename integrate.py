@@ -394,3 +394,22 @@ edit(paletteFile, '''        loadedFor = url
         }
         loadedFor = url
         let next = PaletteExtractor.palette(for: image)''')
+
+# The pushed Liked Songs list has its own system canvas above the Library tab.
+browse='Koda/Screens/BrowseViews.swift'
+source=(root/browse).read_text()
+start=source.index('    private var phoneBody:',source.index('struct SavedSongsView: View {'))
+end=source.index('        .searchable(',start)
+block=source[start:end]
+if 'MixerFrost()' not in block:
+    row='                    .allowsHitTesting(!selecting)'
+    style='        .listStyle(.plain)\n        #if os(iOS)'
+    assert block.count(row)==block.count(style)==1
+    updated=block.replace(row,row+'''
+                    .listRowBackground(source == .liked ? Color.clear : nil)''')
+    updated=updated.replace(style,style+'''
+        .scrollContentBackground(source == .liked ? .hidden : .automatic)
+        .background {
+            if source == .liked { MixerFrost().ignoresSafeArea() }
+        }''')
+    edit(browse,block,updated)

@@ -23,7 +23,13 @@ struct LikedPicker: View {
     @State private var problem = ""
     @FocusState private var searching: Bool
 
-    private var tint: Color { rage ? Color(red: 1, green: 0.23, blue: 0.26) : .mint }
+    @Environment(\.colorScheme) private var scheme
+    private var tint: Color {
+        if scheme == .light {
+            return rage ? Color(red: 0.78, green: 0.08, blue: 0.13) : Color(red: 0.01, green: 0.44, blue: 0.37)
+        }
+        return rage ? Color(red: 1, green: 0.23, blue: 0.26) : .mint
+    }
 
     private var songs: [Song] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -81,12 +87,8 @@ struct LikedPicker: View {
             if let song = selected { selection(song) }
         }
         .padding(.horizontal, 18).padding(.vertical, 20)
-        .background {
-            LinearGradient(colors: [tint.opacity(0.15), .clear, .white.opacity(0.045)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-                .background(Color(red: 0.043, green: 0.038, blue: 0.066)).ignoresSafeArea()
-        }
-        .buttonStyle(.plain).tint(tint).preferredColorScheme(.dark)
+        .background { MixerFrost().ignoresSafeArea() }
+        .buttonStyle(.plain).tint(tint)
         .onDisappear { job?.cancel(); resetHighlight() }
     }
 
@@ -101,9 +103,9 @@ struct LikedPicker: View {
             Spacer()
             if let seconds = song.duration { Text(clock(seconds)).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
             Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(active ? tint : .white.opacity(0.3))
+                .foregroundStyle(active ? tint : Color.primary.opacity(0.3))
         }
-        .padding(9).background(active ? tint.opacity(0.14) : .white.opacity(0.035), in: RoundedRectangle(cornerRadius: 18))
+        .padding(9).background(active ? tint.opacity(0.14) : Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 18))
         .contentShape(Rectangle())
     }
 
@@ -130,7 +132,7 @@ struct LikedPicker: View {
                     let block = min(width, max(12, width * CGFloat(span / length)))
                     let travel = max(width - block, 1)
                     ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.09))
+                        Capsule().fill(Color.primary.opacity(0.09))
                         Capsule().fill(tint.gradient).frame(width: block)
                             .offset(x: travel * CGFloat(start / (length - span)))
                     }.frame(height: 16).frame(height: 40).contentShape(Rectangle())
@@ -165,7 +167,7 @@ struct LikedPicker: View {
                     }
                     Button { prepare(song, findDrop: false) } label: {
                         Label("Use in Studio", systemImage: "waveform")
-                            .foregroundStyle(.black).frame(maxWidth: .infinity)
+                            .foregroundStyle(scheme == .light ? Color.white : Color.black).frame(maxWidth: .infinity)
                             .padding(.vertical, 14).background(tint.gradient, in: Capsule())
                     }
                 }.font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.78)
@@ -193,7 +195,7 @@ struct LikedPicker: View {
             HStack(spacing: 8) {
                 Button { choose(result.excerpt, song) } label: {
                     Text("Use drop · \(Int(result.excerpt.duration.rounded()))s")
-                        .foregroundStyle(.black).frame(maxWidth: .infinity)
+                        .foregroundStyle(scheme == .light ? Color.white : Color.black).frame(maxWidth: .infinity)
                         .padding(.vertical, 14).background(tint.gradient, in: Capsule())
                 }
                 Button { choose(result.context, song) } label: {
