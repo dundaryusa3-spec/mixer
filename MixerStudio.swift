@@ -429,6 +429,9 @@ struct MixerStudio:View {
     @State private var pending:Song?
     @State private var full=false
     @State private var liked=false
+    @State private var showTechnical=false
+    @State private var showAudio=false
+    @State private var showServer=false
     @AppStorage("mixer.endpoint") private var endpoint=""
     private var remote:URL? {
         guard let url=URL(string:endpoint),let scheme=url.scheme,["https","http"].contains(scheme),url.host != nil,url.user==nil,url.password==nil else{return nil}
@@ -449,8 +452,20 @@ struct MixerStudio:View {
                     }
                 }
                 if showTracks { tracks } else {
-                    Group { modeSection; promptSection; sourceSection; audioSection; advancedSection; generateSection }.disabled(state.busy)
-                    serverSection
+                    Group {
+                        modeSection
+                        promptSection
+                        if state.options.mode != "text2music" { sourceSection }
+                        generateSection
+                        Section {
+                            DisclosureGroup("Audio settings",isExpanded:$showAudio) { audioSection }
+                            DisclosureGroup("Technical controls",isExpanded:$showTechnical) {
+                                if state.options.mode == "text2music" { sourceSection }
+                                advancedSection
+                            }
+                        }
+                    }.disabled(state.busy)
+                    Section { serverSection }
                 }
             }
             .navigationTitle(state.rage ? "RAGE Studio":"Studio")
@@ -586,7 +601,7 @@ struct MixerStudio:View {
     private var audioSection:some View {
         @Bindable var s=state
         return Section("Audio"){
-            Stepper("Duration · \(state.duration)s",value:$s.duration,in:1...300)
+            Text("Duration · \(state.duration)s")
             Slider(value:Binding(get:{Double(state.duration)},set:{state.duration=Int($0)}),in:1...300,step:1)
             if state.options.mode != "edit" {
                 Picker("BPM",selection:$s.bpm){Text("Auto").tag(0);ForEach(30...300,id:\.self){Text(String($0)).tag($0)}}

@@ -26,6 +26,8 @@ struct TouchStudio: View {
     @AppStorage("mixer.haptic") private var haptic=false
     @State private var direction=Direction()
     @State private var direct=false
+    @State private var showOptions=false
+    @State private var showScenes=false
     @State private var loaded=false
     @State private var lastPulse=0.0
     private var accent:Color {studio.rage ? Color(red:1,green:0.19,blue:0.22) : (look ? Color(hue:x,saturation:0.65,brightness:1):.mint)}
@@ -51,7 +53,7 @@ struct TouchStudio: View {
             HStack {
                 Text(studio.rage ? "RAGE":"MIXER").tracking(4).font(.headline).foregroundStyle(accent).shadow(color:accent,radius:studio.rage ? 9:0)
                 Spacer()
-                key("Pro tools","dial.high"){ sync();stop(); details=true }.disabled(processing)
+                key("","slider.horizontal.3"){ sync();stop(); details=true }.disabled(processing)
                 key("","xmark"){ stop(); dismiss() }
             }
             HStack(spacing:0) {
@@ -73,13 +75,11 @@ struct TouchStudio: View {
                             if studio.source != nil {
                                 key(running ? "Stop":"Loop",running ? "stop.fill":"play.fill"){ if running {stop()} else {play()} }
                             }
-                            if let song=studio.songs.first {
-                                key("Latest","waveform"){studio.source=studio.file(song);studio.duration=max(1,Int(song.duration ?? 30))}
-                            }
+                            
                           }
                         }.disabled(processing || studio.busy || recording || replaying)
                         if let source=studio.source {
-                            Text(source.lastPathComponent).lineLimit(1).truncationMode(.middle).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Label("Source ready",systemImage:"checkmark.circle").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     workspace
@@ -194,9 +194,7 @@ struct TouchStudio: View {
     private var shape: some View {
         VStack(spacing:14){
             PowerStrip(studio:studio)
-            if studio.rage {
-                Text("1.7B   /   100 STEPS   /   32F WAV").tracking(1.6).font(.caption2.monospaced().bold()).foregroundStyle(accent)
-            }
+
             FluidPad(device:device,x:$x,y:$y,z:$z,width:$width,rage:studio.rage,appearance:look,playback:running)
                 .frame(height:300)
             generator.disabled(processing || studio.busy || recording || replaying)
@@ -206,17 +204,19 @@ struct TouchStudio: View {
     private var generator: some View {
         @Bindable var s=studio
         return VStack(spacing:12) {
-            field("A   Describe the sound",$s.style)
-            field("B   Second style or saved DNA",$second)
-            Text("Drag to blend. Speed sets energy. Spread two fingers for width. A recorded take drives generation until cleared.")
-                .font(.caption).foregroundStyle(.secondary)
+            field("Describe your sound",$s.style)
+
             HStack {
                 key("Song","music.note"){studio.options.mode="text2music"}
                 if studio.source != nil {key("Remix","repeat"){studio.options.mode="cover-nofsq"}}
-                key("Reset","arrow.counterclockwise"){x=0.5;y=0.5;z=0;width=0.5;apply()}
+
             }
             key(studio.actionTitle,"waveform.badge.plus"){stop();player.pause();sync();studio.run()}
                 .frame(maxWidth:.infinity).background(accent.opacity(0.23),in:Capsule())
+            DisclosureGroup("Creative controls",isExpanded:$showOptions) {
+            VStack(spacing:12) {
+            field("Second style or DNA",$second)
+            key("Reset Morph","arrow.counterclockwise"){x=0.5;y=0.5;z=0;width=0.5;apply()}
             HStack(spacing:6) {
                 key("AI",direct ? "checkmark.circle.fill":"sparkles"){withAnimation(.smooth(duration:0.55)){direct.toggle()}}
                 key("Look",look ? "checkmark.circle.fill":"paintpalette"){look.toggle()}
@@ -228,7 +228,9 @@ struct TouchStudio: View {
                     HStack {dial("Layers",$direction.layers,0...1);dial("Drop",$direction.drop,0...1);dial("Build",$direction.rise,0...1)}
                 }.padding(14).background(.thinMaterial,in:RoundedRectangle(cornerRadius:25))
             }
-            sceneStrip
+            }
+            }
+            DisclosureGroup("Scenes",isExpanded:$showScenes) { sceneStrip }
         }
     }
     private var sceneStrip: some View {
