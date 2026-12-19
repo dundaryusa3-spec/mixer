@@ -36,7 +36,7 @@ extern "C" int renderSong(const char* folder,const char* json,const char* destin
     request_resolve_seed(&r); request_resolve_lm_seed(&r);
     string base=string(folder)+"/";
     string variant=(r.synth_model=="base"||r.synth_model=="sft")?r.synth_model:"turbo";
-    string emb=base+"Qwen3-Embedding-0.6B-Q8_0.gguf",lm=base+"acestep-5Hz-lm-0.6B-Q8_0.gguf",dit=base+"acestep-v15-"+variant+"-Q6_K.gguf",vae=base+"vae-BF16.gguf";
+    string emb=base+"Qwen3-Embedding-0.6B-Q8_0.gguf",lm=base+(r.lm_model=="pro"?"acestep-5Hz-lm-1.7B-Q8_0.gguf":"acestep-5Hz-lm-0.6B-Q8_0.gguf"),dit=base+"acestep-v15-"+variant+"-Q6_K.gguf",vae=base+"vae-BF16.gguf";
     for(auto &s:{emb,dit,vae,lm}) if(!filesystem::is_regular_file(s))return 2;
     using Store=unique_ptr<ModelStore,decltype(&store_free)>;
     int mode=r.lm_mode=="inspire"?LM_MODE_INSPIRE:r.lm_mode=="format"?LM_MODE_FORMAT:LM_MODE_GENERATE;

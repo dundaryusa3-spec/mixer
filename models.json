@@ -34,5 +34,11 @@
     "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/acestep-v15-sft-Q6_K.gguf",
     "size": 1970472000,
     "hash": "8ebf354d21058283fc65f377ceb3488901159cfc96866dd23f2c49347535061b"
+  },
+  {
+    "name": "acestep-5Hz-lm-1.7B-Q8_0.gguf",
+    "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/acestep-5Hz-lm-1.7B-Q8_0.gguf",
+    "size": 1975837568,
+    "hash": "726f99a82f050b32ebc5c5e36acaa9d7acd06bfe5e579a62b00e0d0d6d0b7ec6"
   }
 ]
