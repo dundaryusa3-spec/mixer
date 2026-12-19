@@ -1,0 +1,31 @@
+name: iPhone IPA
+on:
+  push:
+    branches: [ace-step-ios, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Intel macOS 26
+        run: |
+          sw_vers
+          test "$(uname -m)" = x86_64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
+          xcodebuild -version
+      - name: Build unsigned arm64 IPA
+        run: bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mixer-iPhone
+          path: Mixer.ipa
+          if-no-files-found: error
