@@ -65,6 +65,7 @@ float3 wheel(float hue) {
 }
 
 float3 pigment(constant Controls& c, float across) {
+    if (c.morph.z>1.5f) return mix(float3(.95f,.025f,.07f),float3(.025f,.32f,1.f),smoothstep(.15f,.85f,across));
     if (c.morph.z>.5f)
         return mix(float3(.88f,.012f,.076f),float3(1.f,.23f,.052f),across);
     if (c.morph.w>.5f) {
@@ -128,6 +129,7 @@ fragment half4 liquid(Pixel inputPixel [[stage_in]],constant Controls& c [[buffe
         color+=tint*(.08f+.11f*power)*exp(-abs(crest+.081f*sin(t+9.f*p.x))*80.f);
         color+=pane*(color*(.08f+.21f*glass)+(.013f+.073f*glass)*(.64f+.36f*accent));
     }
+    if(c.morph.z>1.5f) { float b=smoothstep(.30f,.70f,uv.x+.10f*sin(t+uv.y*8.f)); color=mix(color,color.bgr*float3(.7f,1.5f,1.2f),b); }
     float3 rim=mix(accent,float3(1.f),rage ? .09f : .43f);
     color+=rim*exp(-abs(edge)*500.f)*(.18f+.32f*glass+.37f*max(0.f,-q.y+q.x));
     color+=max(0.f,dot(pressure,float2(-.5,.38)))*accent*c.screen.w;
@@ -191,6 +193,7 @@ vertex Spark particle(uint id [[vertex_id]], device const float4* trail [[buffer
         float shine=sin(3.14159265f*rise)*(.65f+.35f*sin(5.f*c.band.w+seed));
         float radius=2.f+(4.f+7.f*c.morph.x+4.f*c.band.z)*fract(31.7f*seed);
         float3 warm=mix(float3(1.f,.04f,.012f),float3(1.f,.57f,.22f),randomPhase);
+        if(c.morph.z>1.5f && u>.5f) warm=float3(.08f,.4f,1.f);
         return {float4(x*2.f-1.f,1.f-2.f*h,0.f,1.f),radius,float4(warm,shine)};
     }
     float4 a=trail[id/3u];

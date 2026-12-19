@@ -19,6 +19,7 @@ struct MorphAtmosphere: View {
     let overlay: Bool
     let audioEnergy: Float?
 
+    @AppStorage("mixer.rage.max") private var rageMax = false
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -53,7 +54,7 @@ struct MorphAtmosphere: View {
         let hue: Float = rage ? 0.994 : normalized(x)
         return MAFSettings(
             appearance: SIMD4(hue, normalized(y), normalized(z), normalized(width)),
-            display: SIMD4(rage ? 1 : 0, overlay ? 1 : 0, overlay ? attenuate : (scheme == .light ? -1 : 1), Float(tempo / 60)),
+            display: SIMD4(rageMax && rage ? 2 : (rage ? 1 : 0), overlay ? 1 : 0, overlay ? attenuate : (scheme == .light ? -1 : 1), Float(tempo / 60)),
             playing: playing, epoch: epoch, still: reduceMotion, audioEnergy: audioEnergy
         )
     }
@@ -266,7 +267,7 @@ private nonisolated final class MAFPipeline: @unchecked Sendable {
         float fringe=1.0f-smoothstep(0.0f,spread,fall);
         bool overlay=flags.y>0.5f;
         if(overlay && fringe<=0.001f) return half4(0.0h);
-        float rage=flags.x;
+        float rage=min(1.0f,flags.x);
         float intensity=mix(0.19f,0.83f,look.y)+0.24f*rage;
         float t=clockData.x*(0.095f+0.31f*look.z);
         float pulse=clockData.y*(0.25f+0.16f*look.z);
@@ -286,6 +287,7 @@ private nonisolated final class MAFPipeline: @unchecked Sendable {
         float3 deep=mix(hue(look.x-0.06f),float3(0.79f,0.002f,0.046f),rage);
         float3 bright=mix(hue(look.x+0.035f),float3(1.0f,0.025f,0.028f),rage);
         float3 hot=mix(mix(hue(look.x+0.095f),float3(1.0f),0.42f),float3(1.0f,0.38f,0.095f),rage);
+        if(flags.x>1.5f) { float b=smoothstep(0.25f,0.75f,uv.x+0.13f*flow); deep=mix(deep,float3(0.015f,0.12f,0.85f),b); bright=mix(bright,float3(0.03f,0.35f,1.f),b); hot=mix(hot,float3(0.32f,0.65f,1.f),b); }
         float glint=thin*(0.31f+b*0.68f)+0.54f*spark;
         float3 light=deep*(rim*0.43f+0.12f*fringe)+bright*(0.53f*smoke+thin*0.21f)+hot*(glint*0.56f);
         light*=intensity*(0.83f+look.z*0.19f+pulse);

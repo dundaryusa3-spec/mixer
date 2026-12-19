@@ -17,6 +17,7 @@ private func unitValue(_ value: Double) -> Float {
 // x grows right, y grows up. Z is the most recent drag intensity.
 struct FluidPad: View {
     @Environment(\.colorScheme) private var scheme
+    @AppStorage("mixer.rage.max") private var rageMax = false
     let device: StudioDevice
     @Binding var x: Double
     @Binding var y: Double
@@ -52,7 +53,7 @@ struct FluidPad: View {
 
     var body: some View {
         MetalPadSurface(source: device, links: PadLinks(x:$x,y:$y,z:$z,width:$width),
-                        value:coordinates, rage:rage, appearance:appearance, playback:playback, rate:sampleRate, playerSource:playerSource, light:scheme == .light)
+                        value:coordinates, rage:rage, appearance:appearance, playback:playback, rate:sampleRate, playerSource:playerSource, light:scheme == .light, rageMax:rageMax)
             .id(ObjectIdentifier(device))
             .overlay(alignment: .top) {
                 HStack(spacing:7) {
@@ -104,6 +105,7 @@ private struct MetalPadSurface: UIViewRepresentable {
     let rate: Double
     let playerSource: (() -> [Float])?
     let light: Bool
+    let rageMax: Bool
     func makeUIView(context: Context) -> FluidDisplay {
         let display = FluidDisplay(frame:.zero,device:MTLCreateSystemDefaultDevice())
         display.playerSource = playerSource
@@ -112,6 +114,7 @@ private struct MetalPadSurface: UIViewRepresentable {
     }
     func updateUIView(_ view: FluidDisplay,context: Context) {
         view.light = light
+        view.rageMax = rageMax
         view.updateExternal(links,value:value,rage:rage,appearance:appearance,playback:playback)
     }
     static func dismantleUIView(_ view: FluidDisplay, coordinator: ()) { view.shutdown() }
@@ -328,6 +331,7 @@ private struct FluidUniforms {
 private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
     var playerSource: (() -> [Float])?
     var light = false
+    var rageMax = false
     private var links: PadLinks?
     private let padGesture = PadGesture(target:nil,action:nil)
     private var rage = false, appearance = false, playback = false
@@ -598,7 +602,7 @@ private final class FluidDisplay: MTKView, @preconcurrency MTKViewDelegate {
             pad:SIMD4(cursor.x,cursor.y,velocity.x*0.84,-velocity.y*0.5),
             history:SIMD4(Float(latestRow),Float(ridges),binHz,dt*60),
             screen:SIMD4(Float(drawableSize.width),Float(drawableSize.height),active || playback ? 1:0,reduced ? 0:1),
-            morph:SIMD4(intensity,stereo,rage ? 1:0,appearance ? 1:0),
+            morph:SIMD4(intensity,stereo,rageMax && rage ? 2 : (rage ? 1:0),appearance ? 1:0),
             theme:SIMD4(target.x,target.y,light ? 2 : (playback ? 1:0),Float(trail.count*3)))
         let next=1-phase
         kernel.setComputePipelineState(gpu.step)

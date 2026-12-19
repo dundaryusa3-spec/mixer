@@ -93,7 +93,7 @@ struct PowerStrip:View {
                         .font(.system(size:12,weight:.bold,design:.rounded))
                         .frame(maxWidth:.infinity,minHeight:42)
                         .foregroundStyle(selected ? Color.white:Color.secondary)
-                        .background(selected ? (i>=2 ? Color(red:0.79,green:0.02,blue:0.09):Color.teal.opacity(0.72)) : Color.clear,in:Capsule())
+                        .background { Capsule().fill(LinearGradient(colors: selected ? (i==3 ? [.red,.blue] : i==2 ? [.red,.red] : [.teal,.teal]) : [.clear,.clear],startPoint:.leading,endPoint:.trailing)) }
                         .shadow(color:selected && i>=2 ? .red.opacity(0.5):.clear,radius:8)
                 }.buttonStyle(.plain)
             }
