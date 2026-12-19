@@ -27,3 +27,8 @@ plutil -lint Payload/AcePhone.app/Info.plist
 lipo -verify_arch arm64 Payload/AcePhone.app/AcePhone
 zip -qr Mixer.ipa Payload
 unzip -tq Mixer.ipa
+test -s Payload/AcePhone.app/site/ui.js
+test -s Payload/AcePhone.app/site/bridge.js
+test -s Payload/AcePhone.app/models.json
+file Payload/AcePhone.app/AcePhone
+shasum -a 256 Mixer.ipa
