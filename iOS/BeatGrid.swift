@@ -190,8 +190,9 @@ struct BeatGrid: View {
     @State private var clicks=BeatClicks()
     @State private var revision=0
     @State private var lastRevision = -1
-    private let mint=Color(red:0.32,green:0.98,blue:0.85)
-    private let rose=Color(red:1,green:0.36,blue:0.72)
+    @Environment(\.colorScheme) private var scheme
+    private var mint:Color { scheme == .light ? Color(red:0.01,green:0.39,blue:0.36) : Color(red:0.32,green:0.98,blue:0.85) }
+    private var rose:Color { scheme == .light ? Color(red:0.68,green:0.12,blue:0.19) : Color(red:1,green:0.52,blue:0.51) }
     private var tempo:Int { (30...300).contains(bpm) ? bpm:135 }
     private var lastPage:Int { (notes.last?.step ?? 0)/8 }
     private var isTurkish:Bool {
@@ -216,7 +217,7 @@ struct BeatGrid: View {
             }
             TextField("Write a line to map its rhythm",text:$lyrics,axis:.vertical)
                 .lineLimit(2...4).font(.body).tint(mint)
-                .padding(12).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:15))
+                .padding(12).background(Color.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:15))
             HStack(spacing:11) {
                 Text("\(tempo) BPM").font(.system(size:13,weight:.semibold,design:.monospaced))
                     .foregroundStyle(mint).padding(.vertical,8).contentShape(Rectangle())
@@ -245,16 +246,16 @@ struct BeatGrid: View {
                     Text("\(n.phones)  ·  \(n.step*15000/tempo) ms")
                         .foregroundStyle(mint)
                 } else { Text("Drag to snap") }
-            }.font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
+            }.font(.caption.monospacedDigit()).foregroundStyle(Color.primary.opacity(0.68)).lineLimit(1)
             if lyrics.count>16000 || notes.count>=4096 {
                 Text("Shorten the lyrics to 16,000 characters or 4,096 events.")
                     .font(.caption).foregroundStyle(rose)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.primary)
         .padding(16)
-        .background(LinearGradient(colors:[Color(red:0.15,green:0.09,blue:0.19),Color(red:0.045,green:0.05,blue:0.09)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:26))
-        .overlay(RoundedRectangle(cornerRadius:26).stroke(.white.opacity(0.12)))
+        .background(Color(uiColor:.secondarySystemBackground),in:RoundedRectangle(cornerRadius:26))
+        .overlay(RoundedRectangle(cornerRadius:26).stroke(Color.primary.opacity(0.12)))
         .task(id:compilationID) { await compile() }
         .onChange(of:tempo) { _,_ in revision+=1 }
         .task(id:revision) { await publish() }
@@ -264,7 +265,7 @@ struct BeatGrid: View {
     private func capsule(_ title:String,perform:@escaping ()->Void)->some View {
         Text(title).font(.system(size:13,weight:.bold,design:.rounded))
             .frame(minWidth:34,minHeight:32).padding(.horizontal,3)
-            .background(.white.opacity(0.09),in:Capsule()).contentShape(Capsule())
+            .background(Color.primary.opacity(0.09),in:Capsule()).contentShape(Capsule())
             .onTapGesture {clicks.click(false);perform()}
             .accessibilityAddTraits(.isButton).accessibilityAction { perform() }
     }
@@ -278,7 +279,7 @@ struct BeatGrid: View {
                     let strong=(base+i)%4==0
                     var line=Path()
                     line.move(to:CGPoint(x:x,y:20));line.addLine(to:CGPoint(x:x,y:size.height))
-                    context.stroke(line,with:.color(.white.opacity(strong ? 0.38:0.1)),lineWidth:strong ? 1.4:0.7)
+                    context.stroke(line,with:.color(Color.primary.opacity(strong ? 0.38:0.1)),lineWidth:strong ? 1.4:0.7)
                     if i<8 {
                         let label=strong ? "\(((base+i)%16)/4+1)" : ["","e","+","a"][i%4]
                         context.draw(Text(label).font(.caption2.monospacedDigit()).foregroundColor(strong ? mint:.gray),at:CGPoint(x:x+4,y:8),anchor:.leading)
@@ -292,10 +293,10 @@ struct BeatGrid: View {
                 Text(part.air ? "∿":part.text)
                     .font(.system(size:14,weight:.bold,design:.rounded)).lineLimit(1).minimumScaleFactor(0.55)
                     .padding(.horizontal,2)
-                    .foregroundStyle(part.air ? Color.white:Color.black)
+                    .foregroundStyle(part.air || scheme == .light ? Color.white:Color.black)
                     .frame(width:max(1,pillWidth),height:39)
                     .background(tint.gradient,in:RoundedRectangle(cornerRadius:11))
-                    .overlay(RoundedRectangle(cornerRadius:11).stroke(.white.opacity(selected==part.id ? 1:0.08),lineWidth:1.4))
+                    .overlay(RoundedRectangle(cornerRadius:11).stroke(Color.primary.opacity(selected==part.id ? 1:0.08),lineWidth:1.4))
                     .offset(x:CGFloat(column)*cell+1,y:column%2==0 ? 26:73)
             }
         }
@@ -357,3 +358,4 @@ struct BeatGrid: View {
     }
 }
 #endif
+

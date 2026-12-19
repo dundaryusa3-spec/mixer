@@ -25,6 +25,7 @@ struct MorphAtmosphere: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
+    @State private var keepSurface = false
     @State private var visible = false
     @State private var epoch = CACurrentMediaTime()
     @State private var pulse = 0
@@ -68,12 +69,25 @@ struct MorphAtmosphere: View {
                                 (scheme == .light ? [Color(red:0.91,green:0.97,blue:0.98), .white] : [Color(red:0.036,green:0.079,blue:0.095), .black]),
                                startPoint:.topLeading, endPoint:.bottomTrailing)
             }
-            if shown { MAFSurface(settings: parameters) }
+            if visible && scene == .active && (keepSurface || shown) {
+                MAFSurface(settings: parameters)
+                    .opacity(shown ? 1 : 0)
+                    .transition(.opacity)
+                    .animation(reduceMotion ? nil : .easeInOut(duration:MixerModeTween.duration),value:shown)
+            }
         }
         .animation(.easeInOut(duration:0.95),value:rage)
         .animation(.easeInOut(duration:0.95),value:rageMax)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .task(id: shown) {
+            if shown { keepSurface = true; return }
+            if !reduceMotion {
+                do { try await Task.sleep(for:.seconds(MixerModeTween.duration + 0.05)) }
+                catch { return }
+            }
+            if !Task.isCancelled && !shown { keepSurface = false }
+        }
         .onAppear { visible = true }
         .onDisappear { visible = false }
         .onChange(of: tempoKey) { _, _ in epoch = CACurrentMediaTime() }
