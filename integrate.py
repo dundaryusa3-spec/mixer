@@ -366,3 +366,8 @@ if 'func releaseDecodedArtForRender()' not in (root/image).read_text():
     edit(image,'    func clear() {','''    func releaseDecodedArtForRender() { memory.removeAllObjects() }
 
     func clear() {''')
+
+# Use a flat, theme-aware surface on music tabs without changing navigation destinations.
+for screen in ['HomeView().id(model.roster.activeID)', 'RadioView()', 'LibraryView()', 'SearchView()']:
+    anchor='                        '+screen+'.routeDestinations()'
+    edit(phone,anchor,'                        '+screen+'.frame(maxWidth: .infinity, maxHeight: .infinity).background { MixerSurface() }.routeDestinations()')

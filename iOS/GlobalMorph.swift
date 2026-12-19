@@ -3,6 +3,17 @@ import Foundation
 import KodaCore
 import SwiftUI
 
+struct MixerSurface: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        (scheme == .dark ? Color(red: 28.0/255, green: 28.0/255, blue: 30.0/255) : Color.white)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 private struct MixerLook: DynamicProperty {
     @AppStorage("mixer.rage") var rage = false
     @AppStorage("mixer.rage.max") var rageMax = false
@@ -49,7 +60,6 @@ struct MixerRootLook: ViewModifier {
 }
 
 struct MixerPlainPlayer: View {
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scene
     @State private var pulse = 0
     private var look = MixerLook()
@@ -59,7 +69,7 @@ struct MixerPlainPlayer: View {
     }
 
     var body: some View {
-        (scheme == .light ? Color.white : Color.black)
+        MixerSurface()
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .task(id: tempo) {

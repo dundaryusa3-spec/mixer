@@ -102,7 +102,7 @@ struct MixerAIChat: View {
             }
             composer
         }
-        .background(Color(uiColor:.systemBackground))
+        .background { MixerSurface() }
         .animation(.easeInOut(duration:0.9),value:maxMode)
         .animation(.easeInOut(duration:0.9),value:rage)
         .onAppear {
