@@ -359,3 +359,10 @@ if 'func updateMixerAdaptive' not in (root/player).read_text():
     }
     private func periodicTick() {
         updateMixerAdaptive()''')
+
+
+# Keep downloaded artwork on disk. Release only decoded thumbnails before synthesis.
+if 'func releaseDecodedArtForRender()' not in (root/image).read_text():
+    edit(image,'    func clear() {','''    func releaseDecodedArtForRender() { memory.removeAllObjects() }
+
+    func clear() {''')

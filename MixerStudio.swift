@@ -28,7 +28,9 @@ nonisolated enum Engine {
     static let folder = URL.applicationSupportDirectory.appending(path: "Models", directoryHint: .isDirectory)
     static let music = URL.documentsDirectory.appending(path: "Music", directoryHint: .isDirectory)
     static let words = URL.applicationSupportDirectory.appending(path: "MixerLyrics", directoryHint: .isDirectory)
-    static func weights() throws -> [Weight] {
+    private static let manifest: Result<[Weight],Error> = Result { try readWeights() }
+    static func weights() throws -> [Weight] { try manifest.get() }
+    private static func readWeights() throws -> [Weight] {
         guard let file = Bundle.main.url(forResource: "models", withExtension: "json") else { throw CocoaError(.fileNoSuchFile) }
         return try JSONDecoder().decode([Weight].self, from: Data(contentsOf: file))
     }
@@ -61,6 +63,7 @@ nonisolated enum Engine {
     }
     static func render(json: String, file: URL, planning: Bool, source: String, reference: String, adapter: String) throws {
         try FileManager.default.createDirectory(at: music, withIntermediateDirectories: true)
+        try Task.checkCancellation()
         let code = autoreleasepool { renderSong(folder.path, json, file.path, planning, source, reference, adapter) }
         guard code == 0 else {
             try? FileManager.default.removeItem(at: file)
@@ -250,6 +253,10 @@ nonisolated enum Engine {
                         return
                     }
                 }
+                try Task.checkCancellation()
+                await ImagePipeline.shared.releaseDecodedArtForRender()
+                let monitor = Task.detached(priority:.utility) { await RenderDiagnostics.monitor() }
+                defer { monitor.cancel() }
                 try Task.checkCancellation()
                 if (purpose == "generate" || purpose == "lyrics") && needsLyrics { try await draftWords() }
                 if purpose == "lyrics" { return }
