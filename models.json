@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Qwen3-Embedding-0.6B-Q8_0.gguf",
+    "size": 784144960,
+    "hash": "972f23255e46adfe744a0eb9a0039f3c63988f65753b0968d776e8b27168c321",
+    "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/Qwen3-Embedding-0.6B-Q8_0.gguf"
+  },
+  {
+    "name": "acestep-5Hz-lm-0.6B-Q8_0.gguf",
+    "size": 709846656,
+    "hash": "bdaf9e292d4470f31c19cafeaca1b74936a114667e3a85e5d33b65247e9908ec",
+    "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/acestep-5Hz-lm-0.6B-Q8_0.gguf"
+  },
+  {
+    "name": "acestep-v15-turbo-Q6_K.gguf",
+    "size": 1970472064,
+    "hash": "693fc82977d9af2b5569238e363c11ae9b055d464f036d51127fba4eab016693",
+    "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/acestep-v15-turbo-Q6_K.gguf"
+  },
+  {
+    "name": "vae-BF16.gguf",
+    "size": 337420928,
+    "hash": "0599862ac5d15cd308e1d2e368373aea6c02e25ebd1737ad4a4562a0901b0ef8",
+    "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/vae-BF16.gguf"
+  },
+  {
+    "name": "acestep-v15-base-Q6_K.gguf",
+    "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/acestep-v15-base-Q6_K.gguf",
+    "size": 1970472000,
+    "hash": "08cf80fcc73f518c9eddfdc1e0ddcb786dc04f7d260479482794f371925b0207"
+  },
+  {
+    "name": "acestep-v15-sft-Q6_K.gguf",
+    "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/acestep-v15-sft-Q6_K.gguf",
+    "size": 1970472000,
+    "hash": "8ebf354d21058283fc65f377ceb3488901159cfc96866dd23f2c49347535061b"
+  },
+  {
+    "name": "acestep-5Hz-lm-1.7B-Q8_0.gguf",
+    "url": "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/acestep-5Hz-lm-1.7B-Q8_0.gguf",
+    "size": 1975837568,
+    "hash": "726f99a82f050b32ebc5c5e36acaa9d7acd06bfe5e579a62b00e0d0d6d0b7ec6"
+  }
+]

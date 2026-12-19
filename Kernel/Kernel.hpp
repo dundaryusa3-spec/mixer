@@ -11,6 +11,7 @@ namespace sc {
 static_assert(std::atomic<uint64_t>::is_always_lock_free);
 static_assert(std::atomic<float>::is_always_lock_free);
 struct Stereo { float l, r; };
+struct Group { Stereo part[4]; };
 struct Tap { Stereo value; uint64_t frame; };
 template<class T, uint64_t N> class Ring final {
     static_assert(N>=2 && (N & (N-1))==0 && N < (uint64_t(1)<<32));
@@ -45,7 +46,16 @@ public:
 };
 }
 struct SCDevice final {
-    sc::Ring<sc::Stereo,16384> audio;
+    sc::Ring<sc::Group,16384> audio;
+    struct Strip {
+        std::atomic<float> level{1},pan{0},send{0};
+        float g=1,b=0,w=0;
+    } strips[4];
+    std::atomic<float> x{0.5f},y{0.5f};
+    float tone=0.5f,wet=0.5f;
+    sc::Stereo low{};
+    sc::Stereo delay[8192]{};
+    unsigned cursor=0;
     sc::Ring<sc::Tap,16384> analysis;
     alignas(128) std::atomic<float> target{0.8f};
     alignas(128) std::atomic<uint64_t> rendered{0}, missing{0}, underruns{0}, drops{0}, invalid{0}, maxTicks{0};

@@ -27,7 +27,7 @@ int main(){
     assert(!sc_create(0));
     auto d=sc_create(48000);assert(d);
     float l[512]{},r[512]{};
-    std::vector<float> input(2*17000,0.25f);
+    std::array<float,34000> input{}; input.fill(0.25f);
     input[0]=NAN;input[1]=INFINITY;
     assert(sc_push(d,input.data(),17000)==16384);
     assert(!sc_push(d,input.data(),1));

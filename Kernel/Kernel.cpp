@@ -15,9 +15,24 @@ void sc_destroy(SCDevice *d){delete d;}
 void sc_gain(SCDevice *d,float v){ if(d)d->target.store(std::isfinite(v)?std::clamp(v,0.f,2.f):0.f,memory_order_relaxed); }
 uint32_t sc_push(SCDevice *d,const float* p,uint32_t n){
     if(!d||!p)return 0;
-    return d->audio.write(n,[p](sc::Stereo& v,uint32_t i) noexcept {
+    return d->audio.write(n,[p](sc::Group& grp,uint32_t i) noexcept {
         float a=p[2*i],b=p[2*i+1];
-        v={isfinite(a)?a:0.f,isfinite(b)?b:0.f};
+        grp={};grp.part[0]={isfinite(a)?a:0.f,isfinite(b)?b:0.f};
+    });
+}
+void sc_channel(SCDevice*d,uint32_t i,float g,float b,float w){
+    if(!d||i>=4||!isfinite(g)||!isfinite(b)||!isfinite(w))return;
+    d->strips[i].level.store(clamp(g,0.f,2.f),memory_order_relaxed);
+    d->strips[i].pan.store(clamp(b,-1.f,1.f),memory_order_relaxed);
+    d->strips[i].send.store(clamp(w,0.f,1.f),memory_order_relaxed);
+}
+void sc_color(SCDevice*d,float x,float y){
+    if(d&&isfinite(x)&&isfinite(y)){d->x=clamp(x,0.f,1.f);d->y=clamp(y,0.f,1.f);}
+}
+uint32_t sc_tracks(SCDevice*d,const float* p,uint32_t n){
+    if(!d||!p)return 0;
+    return d->audio.write(n,[p](sc::Group& group,uint32_t i) noexcept {
+        for(int k=0;k<4;k++){auto a=p[8*i+2*k],b=p[8*i+2*k+1];group.part[k]={isfinite(a)?a:0.f,isfinite(b)?b:0.f};}
     });
 }
 uint32_t sc_space(SCDevice *d){return d?d->audio.space():0;}
@@ -30,7 +45,27 @@ uint32_t SCDevice::render(float *l,float *r,uint32_t n) noexcept {
     const float g=target.load(memory_order_relaxed);
     const uint64_t base=rendered.load(memory_order_relaxed);
     float p=0;
-    const auto got=audio.read(n,[&](const sc::Stereo& v,uint32_t i) noexcept {
+    float level[4],pan[4],send[4];
+    for(int k=0;k<4;k++){
+        level[k]=strips[k].level.load(memory_order_relaxed);
+        pan[k]=strips[k].pan.load(memory_order_relaxed);
+        send[k]=strips[k].send.load(memory_order_relaxed);
+    }
+    const float X=x.load(memory_order_relaxed),Y=y.load(memory_order_relaxed);
+    const auto got=audio.read(n,[&](const sc::Group& grp,uint32_t i) noexcept {
+        sc::Stereo v{},aux{};
+        for(int k=0;k<4;k++){
+            auto& s=strips[k];s.g+=smooth*(level[k]-s.g);s.b+=smooth*(pan[k]-s.b);s.w+=smooth*(send[k]-s.w);
+            auto a=grp.part[k];a.l*=s.g*(1-max(0.f,s.b));a.r*=s.g*(1+min(0.f,s.b));
+            v.l+=a.l;v.r+=a.r;aux.l+=s.w*a.l;aux.r+=s.w*a.r;
+        }
+        const auto echo=delay[cursor];delay[cursor]={aux.l+echo.r*.42f,aux.r+echo.l*.42f};cursor=(cursor+1)&8191;
+        v.l+=echo.l*.4f;v.r+=echo.r*.4f;
+        tone+=smooth*(X-tone);wet+=smooth*(Y-wet);
+        low.l+=.09f*(v.l-low.l);low.r+=.09f*(v.r-low.r);
+        v.l+=(tone-.5f)*(v.l-2*low.l);v.r+=(tone-.5f)*(v.r-2*low.r);
+        const float center=(v.l+v.r)*.5f, side=(v.l-v.r)*wet;
+        v={center+side,center-side};
         gain+=smooth*(g-gain);
         l[i]=safe(gain*v.l); r[i]=safe(gain*v.r);
         p=max(p,max(fabs(l[i]),fabs(r[i])));

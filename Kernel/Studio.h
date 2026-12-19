@@ -17,6 +17,11 @@ void sc_destroy(SCDevice *);
 void sc_gain(SCDevice *, float linear);
 // One interleaved stereo producer. Returns accepted stereo frames.
 uint32_t sc_push(SCDevice *, const float *, uint32_t frames);
+uint32_t sc_tracks(SCDevice*,const float *interleaved8,uint32_t frames);
+void sc_channel(SCDevice*,uint32_t channel,float level,float pan,float send);
+void sc_color(SCDevice*,float x,float y);
+int sc_edit(float* dry,const float* wet,int frames,int start,int end,int fade,float low,float high,float hz);
+int sc_voice(float* stereo,int frames,float pitch,float formant);
 uint32_t sc_space(SCDevice *);
 SCStats sc_stats(SCDevice *);
 #ifdef __APPLE__
