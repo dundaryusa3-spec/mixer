@@ -10,6 +10,7 @@ private struct MixerChatLine: Identifiable, Codable {
     var id = UUID()
     let user: Bool
     let text: String
+    var tracks: [Song]? = nil
 }
 
 struct MixerAIChat: View {
@@ -23,10 +24,12 @@ struct MixerAIChat: View {
     @AppStorage("mixer.max.bass") private var adaptiveBass = false
     @AppStorage("mixer.max.master") private var mastering = true
     @State private var lines: [MixerChatLine] = []
-    @State private var found: [Song] = []
+    @State private var studio = StudioState.shared
+    @AppStorage("mixer.reasoning") private var depth = 1
+    @State private var turkish = false
     @State private var input = ""
     @State private var working = false
-    @State private var tools = false
+    private var modeName:String { maxMode ? "Rage MAX" : rage ? "Rage" : studio.options.pro ? "Pro" : "Standard" }
     @State private var task: Task<Void,Never>?
     @FocusState private var focused: Bool
     let section: String
@@ -68,18 +71,18 @@ struct MixerAIChat: View {
                                 }
                                 if !item.user { Spacer(minLength:12) }
                             }.id(item.id)
-                        }
-                        if !found.isEmpty {
+                        if let found = item.tracks, !found.isEmpty {
                             VStack(alignment:.leading,spacing:10) {
                                 HStack {
                                     Button("Play all",systemImage:"play.fill") { player.play(found) }
                                     Spacer()
-                                    Button("Save mix",systemImage:"plus") { saveMix() }
+                                    Button("Save mix",systemImage:"plus") { saveMix(found) }
                                 }.buttonStyle(.glass)
                                 ForEach(found.prefix(12)) { song in
                                     SongRow(song:song) { player.play(found,startAt:found.firstIndex(where:{$0.id==song.id}) ?? 0) }
                                 }
                             }.padding(13).glassEffect(.regular,in:.rect(cornerRadius:24))
+                        }
                         }
                         if working {
                             HStack(spacing:10) { ProgressView(); Text("Working…").foregroundStyle(.secondary) }
@@ -89,7 +92,6 @@ struct MixerAIChat: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of:lines.count) { _,_ in withAnimation(.smooth(duration:0.35)) { proxy.scrollTo("end",anchor:.bottom) } }
-                .onChange(of:found.count) { _,_ in withAnimation(.smooth(duration:0.35)) { proxy.scrollTo("end",anchor:.bottom) } }
                 .onChange(of:working) { _,_ in withAnimation(.smooth(duration:0.35)) { proxy.scrollTo("end",anchor:.bottom) } }
             }
             composer
@@ -97,7 +99,6 @@ struct MixerAIChat: View {
         .background(Color(uiColor:.systemBackground))
         .animation(.easeInOut(duration:0.9),value:maxMode)
         .animation(.easeInOut(duration:0.9),value:rage)
-        .sheet(isPresented:$tools) { RageMaxHub(section:section) }
         .onAppear {
             if let url = historyURL, let bytes = try? Data(contentsOf:url), let history = try? JSONDecoder().decode([MixerChatLine].self,from:bytes) { lines = history }
         }
@@ -110,14 +111,12 @@ struct MixerAIChat: View {
                 .buttonStyle(.plain).accessibilityLabel("Close assistant")
             VStack(alignment:.leading,spacing:3) {
                 Text("Mixer AI").font(.headline)
-                Text(maxMode ? "RAGE MAX" : rage ? "RAGE" : "Music Assistant").font(.caption.weight(.medium)).foregroundStyle(tint).contentTransition(.opacity)
+                Text(modeName).font(.caption.weight(.medium)).foregroundStyle(tint).contentTransition(.opacity)
             }
             Spacer()
-            Button { tools=true; focused=false } label: { Image(systemName:"slider.horizontal.3").frame(width:42,height:42).glassEffect(.regular,in:.circle) }
-                .buttonStyle(.plain).accessibilityLabel("Advanced tools")
             Menu {
                 Button("New conversation",systemImage:"square.and.pencil") {
-                    task?.cancel(); working=false; lines=[]; found=[]; persist()
+                    task?.cancel(); working=false; lines=[]; persist()
                 }
             } label: { Image(systemName:"ellipsis").frame(width:42,height:42).glassEffect(.regular,in:.circle) }.accessibilityLabel("Conversation options")
         }.padding(.horizontal,17).padding(.vertical,9)
@@ -129,10 +128,30 @@ struct MixerAIChat: View {
                 .lineLimit(1...5).focused($focused).font(.body)
                 .padding(.horizontal,6)
             HStack {
-                Button { tools=true; focused=false } label: { Label("Tools",systemImage:"plus.circle").font(.subheadline.weight(.medium)) }.buttonStyle(.plain)
+                Menu {
+                    Section("Studio mode") {
+                        ForEach(["Standard","Pro","Rage","Rage MAX"],id:\.self) { name in
+                            Button { selectMode(name) } label: {
+                                if name == modeName { Label(name,systemImage:"checkmark") } else { Text(name) }
+                            }.disabled(studio.busy)
+                        }
+                    }
+                    Picker("Reasoning",selection:$depth) {
+                        Text("Quick").tag(0)
+                        Text("Balanced").tag(1)
+                        Text("Deep").tag(2)
+                    }.pickerStyle(.inline)
+                } label: {
+                    HStack(spacing:6) {
+                        Image(systemName:"waveform").foregroundStyle(tint)
+                        Text(modeName).fontWeight(.semibold).contentTransition(.opacity)
+                        Text(depth == 0 ? "Quick" : depth == 2 ? "Deep" : "Balanced").foregroundStyle(.secondary)
+                        Image(systemName:"chevron.up.chevron.down").font(.caption2)
+                    }.font(.subheadline).padding(.horizontal,10).frame(minHeight:40)
+                }.buttonStyle(.plain).disabled(working)
                 Spacer()
                 if working {
-                    Button { task?.cancel(); working=false; append("Stopped.") } label: { Image(systemName:"stop.fill").frame(width:38,height:38).background(tint,in:Circle()).foregroundStyle(.white) }.buttonStyle(.plain)
+                    Button { task?.cancel(); working=false; append(reply("Stopped.","Durduruldu.")) } label: { Image(systemName:"stop.fill").frame(width:38,height:38).background(tint,in:Circle()).foregroundStyle(.white) }.buttonStyle(.plain)
                 } else {
                     Button { send(input) } label: { Image(systemName:"arrow.up").font(.headline).frame(width:38,height:38).background(tint,in:Circle()).foregroundStyle(.white) }
                         .buttonStyle(.plain).disabled(input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
@@ -142,21 +161,33 @@ struct MixerAIChat: View {
             .padding(.horizontal,14).padding(.bottom,9).padding(.top,5)
     }
 
+    private func selectMode(_ name:String) {
+        guard !studio.busy, name != modeName else { return }
+        withAnimation(.easeInOut(duration:MixerModeTween.duration)) {
+            switch name {
+            case "Rage MAX": studio.setRageMax()
+            case "Rage": studio.setRage()
+            default: studio.setPro(name == "Pro")
+            }
+        }
+        player.setMixerMastering(mastering)
+    }
+    private func reply(_ en:String,_ tr:String)->String { turkish ? tr : en }
     private func normalized(_ text:String)->String {
         text.folding(options:[.diacriticInsensitive,.caseInsensitive],locale:Locale(identifier:"en_US_POSIX")).lowercased().replacingOccurrences(of:"ı",with:"i")
     }
-    private func append(_ text:String) {
-        lines.append(MixerChatLine(user:false,text:text))
+    private func append(_ text:String, tracks:[Song]? = nil) {
+        lines.append(MixerChatLine(user:false,text:text,tracks:tracks))
         persist()
     }
     private func persist() {
         guard let url=historyURL,let data=try? JSONEncoder().encode(Array(lines.suffix(150))) else {return}
         try? data.write(to:url,options:.atomic)
     }
-    private func saveMix() {
-        guard !found.isEmpty else { append("Find tracks first."); return }
+    private func saveMix(_ found:[Song]) {
+        guard !found.isEmpty else { append(reply("Find tracks first.","Önce bir parça bul.")); return }
         _=library.createPlaylist(named:"Mixer AI Mix",songs:found)
-        append("Saved \(found.count) tracks to your Library.")
+        append(reply("Saved \(found.count) tracks to your Library.","Kitaplığına \(found.count) parça kaydedildi."))
     }
     private func send(_ raw:String) {
         let text=raw.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -169,7 +200,9 @@ struct MixerAIChat: View {
         }
     }
     private func execute(_ text:String) async {
-        let q=normalized(text)
+        let q=normalized(text).trimmingCharacters(in:.punctuationCharacters)
+        let words=Set(q.split(separator:" ").map(String.init))
+        turkish = NLLanguageRecognizer.dominantLanguage(for:text) == .turkish || !words.isDisjoint(with:["cal","ara","bul","ac","kapat","sarki","gec","artir","arttir","azalt","kaydet","durdur","dur","et","sonraki","onceki","begen","sifirla","oner","yukselt","baslat"])
         func has(_ phrases:[String])->Bool { phrases.contains { q.contains($0) } }
         if ["rage max","enable rage max","rage max ac","rage max moduna gec","rage max mode","rage","enable rage","rage ac","rage moduna gec","pro","pro mode","pro modu","pro moduna gec","standard","standard mode","standart","standart moduna gec"].contains(q) {
             let studio=StudioState.shared
@@ -180,33 +213,33 @@ struct MixerAIChat: View {
                 else { studio.setPro(q.contains("pro")) }
             }
             player.setMixerMastering(mastering)
-            append("Mode changed to " + (studio.rageMax ? "RAGE MAX" : studio.rage ? "RAGE" : studio.options.pro ? "PRO" : "STANDARD") + ".")
+            append(reply("Mode changed to ","Seçilen mod ") + (studio.rageMax ? "RAGE MAX" : studio.rage ? "RAGE" : studio.options.pro ? "PRO" : "STANDARD") + ".")
             return
         }
-        if ["pause","stop","pause music","dur","durdur","muzigi durdur"].contains(q) { player.pause(from:"Mixer AI"); append("Playback paused."); return }
-        if ["resume","continue","devam et","muzige devam et"].contains(q) { player.resume(); append("Playback resumed."); return }
-        if ["next","next song","sonraki sarki","sarkiyi gec","sonraki"].contains(q) { player.next(); append("Moving to the next track."); return }
-        if ["previous","previous song","onceki sarki","onceki"].contains(q) { player.previous(); append("Moving to the previous track."); return }
+        if ["pause","stop","pause music","dur","durdur","muzigi durdur"].contains(q) { player.pause(from:"Mixer AI"); append(reply("Playback paused.","Oynatma duraklatıldı.")); return }
+        if ["resume","continue","devam et","muzige devam et"].contains(q) { player.resume(); append(reply("Playback resumed.","Çalmaya devam ediyorum.")); return }
+        if ["next","next song","sonraki sarki","sarkiyi gec","sonraki"].contains(q) { player.next(); append(reply("Moving to the next track.","Sonraki parçaya geçiyorum.")); return }
+        if ["previous","previous song","onceki sarki","onceki"].contains(q) { player.previous(); append(reply("Moving to the previous track.","Önceki parçaya geçiyorum.")); return }
         if has(["liked songs","liked mix","begendigim sarkilari","begenilen sarkilari"]) {
             let tracks=library.offerable(library.liked)
-            guard !tracks.isEmpty else {append("Your liked songs are empty.");return}
-            found=tracks; player.play(tracks,shuffled:true); append("Playing your liked songs."); return
+            guard !tracks.isEmpty else {append(reply("Your liked songs are empty.","Henüz beğendiğin parça yok."));return}
+            player.play(tracks,shuffled:true); append(reply("Playing your liked songs.","Beğendiğin şarkılar çalınıyor."),tracks:Array(tracks.prefix(60))); return
         }
-        if has(["save mix","save playlist","listeyi kaydet","playlist kaydet"]) {saveMix();return}
-        if has(["start my radio","start radio","radyo baslat","radyoyu ac"]) {
-            if let seed=player.current ?? library.liked.first, !seed.id.hasPrefix("mixer-") {player.startRadio(from:seed);append("Starting a station from \(seed.title).")}
-            else {append("Choose a catalog track to seed a radio station.")}
+        if has(["save mix","save playlist","listeyi kaydet","playlist kaydet"]) {saveMix(lines.reversed().compactMap { $0.tracks }.first ?? []);return}
+        if has(["start my radio","start radio","radyo ac","radyo baslat","radyoyu ac"]) {
+            if let seed=player.current ?? library.liked.first, !seed.id.hasPrefix("mixer-") {player.startRadio(from:seed);append(reply("Starting a station from \(seed.title).","\(seed.title) ile radyo başlatılıyor."))}
+            else {append(reply("Choose a catalog track to seed a radio station.","Radyoyu başlatmak için katalogdan bir parça seç."))}
             return
         }
-        if has(["increase bass","boost bass","basi artir","bass artir","bas artir","basi yukselt","reduce bass","decrease bass","basi azalt","bass azalt","bas azalt"]) {
+        if has(["increase bass","boost bass","basi arttir","bassi arttir","basi artir","bass artir","bas artir","basi yukselt","reduce bass","decrease bass","basi azalt","bass azalt","bas azalt"]) {
             let d=UserDefaults.standard
             var gains=(d.array(forKey:"mixer.eq.gains") as? [Double]) ?? []
             if gains.count != 31 { gains=Array(repeating:0,count:31); }
             let change:Double=has(["reduce","decrease","azalt"]) ? -3:3
             for i in 0..<9 { gains[i]=min(12,max(-12,gains[i]+change)) }
-            player.setMixerGraphicEQ(gains);append("Adjusted the 20–125 Hz bass bands by \(Int(change)) dB, within the EQ range.");return
+            player.setMixerGraphicEQ(gains);append(reply("Adjusted the 20–125 Hz bass bands by \(Int(change)) dB, within the EQ range.","20–125 Hz bas bantlarını EQ sınırları içinde \(Int(change)) dB değiştirdim."));return
         }
-        if has(["reset eq","equalizer sifirla","ekolayzer sifirla"]) {player.setMixerGraphicEQ(Array(repeating:0,count:31));append("EQ reset.");return}
+        if has(["reset eq","equalizer sifirla","ekolayzer sifirla"]) {player.setMixerGraphicEQ(Array(repeating:0,count:31));append(reply("EQ reset.","Ekolayzer sıfırlandı."));return}
         if has(["auto morph","otomatik morph"]) {
             autoMorph = !has(["off","disable","kapat"]); append(autoMorph ? "Auto Morph enabled." : "Auto Morph disabled."); return
         }
@@ -217,7 +250,11 @@ struct MixerAIChat: View {
             mastering = !has(["off","kapat"]);player.setMixerMastering(mastering);append(mastering ? "Mastering enabled for Rage MAX." : "Mastering disabled.");return
         }
         if has(["like this song","bu sarkiyi begen","sarkiyi begen"]) {
-            if let song=player.current {library.setLiked(song,true);append("Added \(song.title) to Liked Songs.")} else {append("No track is playing.")};return
+            if let song=player.current {library.setLiked(song,true);append(reply("Added \(song.title) to Liked Songs.","\(song.title) beğenilenlere eklendi."))} else {append(reply("No track is playing.","Şu anda parça çalmıyor."))};return
+        }
+        if has(["recommend ","suggest "," oner"," onersene"]) {
+            let term=q.replacingOccurrences(of:"recommend ",with:"").replacingOccurrences(of:"suggest ",with:"").replacingOccurrences(of:" onersene",with:"").replacingOccurrences(of:" oner",with:"").replacingOccurrences(of:"bana ",with:"").replacingOccurrences(of:" sarki",with:"")
+            await search(term,play:false);return
         }
         let searchPrefixes=["find ","search ","play ","bul ","ara ","cal "]
         let starts=searchPrefixes.first(where:{q.hasPrefix($0)})
@@ -232,9 +269,21 @@ struct MixerAIChat: View {
         #if canImport(FoundationModels)
         if SystemLanguageModel.default.isAvailable {
             do {
-                let history=lines.suffix(12).map { ($0.user ? "User: " : "Mixer: ") + $0.text }.joined(separator:"\n")
+                let limit = depth == 0 ? 4 : depth == 2 ? 16 : 10
+                let history = String(lines.suffix(limit).map { ($0.user ? "User: " : "Mixer: ") + $0.text }.joined(separator:"\n").suffix(3400))
+                let detail = depth == 0 ? "Give one short direct answer." : depth == 2 ? "Compare options and verify the musical settings before answering." : "Give a practical answer with a short explanation."
+                let language = turkish ? "Turkish" : "English"
                 let session=LanguageModelSession(instructions:"You are Mixer AI, a concise music assistant. Answer in the user's language. Explain production and discovery. Never claim to perform actions that are not reflected in the chat history. For playback commands suggest a supported explicit command.")
-                let response=try await session.respond(to:history)
+                let response=try await session.respond(to:detail+" Respond in "+language+".\n"+history)
+                try Task.checkCancellation()
+                if depth == 2 {
+                    let reviewer = LanguageModelSession(instructions:"Check the draft for technical errors and relevance. Return only the improved final answer in the requested language. Never claim to change settings.")
+                    let prompt = "Language: "+language+"\nQuestion: "+String(text.prefix(900))+"\nDraft: "+String(response.content.prefix(2300))
+                    if let revised = try? await reviewer.respond(to:prompt) {
+                        try Task.checkCancellation()
+                        append(revised.content); return
+                    }
+                }
                 try Task.checkCancellation()
                 append(response.content)
                 return
@@ -245,11 +294,10 @@ struct MixerAIChat: View {
             }
         }
         #endif
-        await search(text,play:false)
+        append(reply("On-device AI is unavailable. Try Find, Play or Increase bass.","Cihazdaki yapay zekâ kullanılamıyor. Bul, çal veya bası artır komutlarını kullanabilirsin."))
     }
     private func search(_ query:String,play:Bool) async {
-        guard !query.isEmpty else {append("Enter a song, artist or genre.");return}
-        found=[]
+        guard !query.isEmpty else {append(reply("Enter a song, artist or genre.","Şarkı, sanatçı veya tür gir."));return}
         var candidates=(library.liked+library.recent).filter { ($0.title+" "+$0.artistLine).localizedCaseInsensitiveContains(query) }
         do {
             let result=try await app.music.search(query,filter:.songs)
@@ -261,10 +309,10 @@ struct MixerAIChat: View {
         }
         guard !Task.isCancelled else {return}
         var seen=Set<String>()
-        found=Array(library.offerable(candidates).filter {seen.insert($0.id).inserted}.prefix(60))
-        if found.isEmpty {append("No matching tracks.");return}
-        if play {player.play(found);append("Playing \(found[0].title).")}
-        else {append("Found \(found.count) tracks for \(query). Choose a track or play the mix.")}
+        let found=Array(library.offerable(candidates).filter {seen.insert($0.id).inserted}.prefix(60))
+        if found.isEmpty {append(reply("No matching tracks.","Eşleşen parça bulunamadı."));return}
+        if play {player.play(found);append(reply("Playing \(found[0].title).","\(found[0].title) çalınıyor."),tracks:found)}
+        else {append(reply("Found \(found.count) tracks for \(query).","\(query) için \(found.count) parça buldum."),tracks:found)}
     }
 }
 #endif

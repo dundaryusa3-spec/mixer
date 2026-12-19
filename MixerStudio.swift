@@ -76,6 +76,42 @@ nonisolated enum Engine {
     var style = ""
     var timing = ""
     var lyrics = ""
+    private var automaticDraft = ""
+    private var draftStyle = ""
+    private var draftLanguage = ""
+    var needsLyrics:Bool {
+        guard !options.instrumental, options.mode == "text2music", !style.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {return false}
+        if lyrics.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {return true}
+        return lyrics == automaticDraft && (style != draftStyle || options.language != draftLanguage)
+    }
+    func previewLyrics() {
+        guard needsLyrics, !busy, missing.isEmpty else { return }
+        run("lyrics")
+    }
+    private func draftWords() async throws {
+        let before = lyrics, caption = style, language = options.language
+        var plan = options
+        plan.tempo = 0; plan.meter = ""; plan.seconds = duration; plan.gridTiming = nil
+        let url = URL.temporaryDirectory.appending(path:UUID().uuidString+".json")
+        defer { try? FileManager.default.removeItem(at:url) }
+        let json = try plan.json(caption,"","inspire")
+        message = "Writing lyrics for your style…"
+        try await Task.detached(priority:.userInitiated) {
+            try Engine.render(json:json,file:url,planning:true,source:"",reference:"",adapter:"")
+        }.value
+        try Task.checkCancellation()
+        guard lyrics == before, style == caption, options.language == language, needsLyrics else {
+            throw MixError("Song settings changed. Your edits were kept.")
+        }
+        let info = try JSONSerialization.jsonObject(with:Data(contentsOf:url)) as? [String:Any]
+        guard let words=(info?["lyrics"] as? String)?.trimmingCharacters(in:.whitespacesAndNewlines),
+              !words.isEmpty,words.lowercased() != "[instrumental]" else {
+            throw MixError("No vocal lines returned. Add a vocal description or enter lyrics.")
+        }
+        lyrics=words; automaticDraft=words; draftStyle=caption; draftLanguage=language; timing=""
+        bpm=(info?["bpm"] as? Int).flatMap { (30...300).contains($0) ? $0 : nil } ?? 0
+        message="Lyrics ready."
+    }
     var format = "mp3"
     var duration = 30
     var bpm = 0
@@ -155,6 +191,7 @@ nonisolated enum Engine {
         } catch { message = error.localizedDescription }
     }
     func restore(_ song:Song) {
+        automaticDraft = ""; draftStyle = ""; draftLanguage = ""
         style = song.artistLine; title = song.title
         let key = file(song).deletingPathExtension().lastPathComponent
         lyrics = (try? String(contentsOf:Engine.words.appending(path:key+".txt"),encoding:.utf8)) ?? ""
@@ -203,6 +240,8 @@ nonisolated enum Engine {
                         return
                     }
                 }
+                if (purpose == "generate" || purpose == "lyrics") && needsLyrics { try await draftWords() }
+                if purpose == "lyrics" { return }
                 try await produce(purpose)
             } catch { message=Task.isCancelled ? "Cancelled" : error.localizedDescription }
         }
@@ -213,7 +252,10 @@ nonisolated enum Engine {
         if cfg.rage==true { cfg.steps=100;cfg.pro=true;cfg.model=cfg.stems ? "base":"sft" }
         if cfg.rageMax==true { cfg.batch=max(3,cfg.batch);cfg.solver="dpm3m" }
         cfg.gridTiming=timing
-        cfg.seconds=duration;cfg.output=format;cfg.tempo=bpm;cfg.plan=planning
+        cfg.seconds=duration;cfg.output=format;cfg.tempo=0;cfg.meter="";cfg.plan=true
+        cfg.batch = cfg.rageMax == true ? 3 : 1
+        cfg.fade=0;cfg.gain=1
+        if cfg.mode.hasPrefix("cover") { cfg.noise = cfg.mode == "cover" ? 0.3 : 0.05 }
         let work=URL.temporaryDirectory.appending(path:UUID().uuidString)
         try FileManager.default.createDirectory(at:work,withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:work) }
@@ -250,7 +292,7 @@ nonisolated enum Engine {
                 try FileManager.default.copyItem(atPath:input,toPath:result.path)
             } else {
                 let json=try cfg.json(prompt,lyrics,purpose)
-                let think=planning && cfg.mode=="text2music"
+                let think=cfg.plan && cfg.mode=="text2music"
                 phase="\(n+1) / \(total)"
                 message="Starting · "+phase
                 try await Task.detached(priority:.userInitiated) {
@@ -434,7 +476,6 @@ struct MixerStudio:View {
     @State private var pending:Song?
     @State private var full=false
     @State private var liked=false
-    @State private var showTechnical=false
     @State private var showAudio=false
     @State private var showServer=false
     @AppStorage("mixer.endpoint") private var endpoint=""
@@ -464,9 +505,8 @@ struct MixerStudio:View {
                         generateSection
                         Section {
                             DisclosureGroup("Audio settings",isExpanded:$showAudio) { audioSection }
-                            DisclosureGroup("Technical controls",isExpanded:$showTechnical) {
-                                if state.options.mode == "text2music" { sourceSection }
-                                advancedSection
+                            if state.options.mode == "text2music" {
+                                DisclosureGroup("Reference audio") { sourceSection }
                             }
                         }
                     }.disabled(state.busy)
@@ -531,12 +571,8 @@ struct MixerStudio:View {
             }
             if state.options.mode != "edit" {
                 PowerStrip(studio:state)
-                Picker("Model",selection:$s.options.model) {
-                    if !state.options.stems {Text("Turbo").tag("turbo");Text("SFT").tag("sft")}
-                    Text("Base").tag("base")
-                }.onChange(of:state.options.model){_,name in state.options.steps=state.rage ? 100:(name=="turbo" ? 8:50)}.disabled(state.rage)
             }
-        } footer:{ if state.rage {Text("RAGE · 1.7B planning · 100 steps · 32-bit float. Start with a short take.")} else if state.options.pro && state.options.mode != "edit" {Text("Pro · 1.7B planning and prompt tools, 50-step default, WAV 24-bit. Requires more memory and time.")} }
+        }
     }
     @ViewBuilder private var promptSection:some View {
         @Bindable var s=state
@@ -549,7 +585,7 @@ struct MixerStudio:View {
                 }
                 Toggle("Instrumental",isOn:$s.options.instrumental)
                 if !state.options.instrumental {
-                    TextField("Lyrics",text:$s.lyrics,axis:.vertical).lineLimit(3...10)
+                    TextField("Auto lyrics from style, or write your own",text:$s.lyrics,axis:.vertical).lineLimit(3...10)
                     Menu("Insert section"){ForEach(["Intro","Verse","Pre-Chorus","Chorus","Drop","Bridge","Outro"],id:\.self){part in Button(part){state.lyrics+="\n["+part+"]\n"}}}
                 }
                 if state.missing.isEmpty {
@@ -577,13 +613,10 @@ struct MixerStudio:View {
             if state.options.mode != "text2music" {
                 picker("Choose source audio","source",state.source)
                 Stepper("Start at \(state.options.trim)s",value:$s.options.trim,in:0...7200)
-                slider("Fade",value:$s.options.fade,range:0...12)
-                slider("Gain",value:$s.options.gain,range:0...2)
             }
             if state.options.mode != "edit" {picker("Reference audio","reference",state.reference)}
             if state.options.mode.hasPrefix("cover") {
                 slider("Source strength",value:$s.options.strength,range:0...1)
-                slider("Variation",value:$s.options.noise,range:0...1)
             }
             if state.options.mode=="repaint" {
                 Stepper("From \(state.options.start)s",value:$s.options.start,in:0...299)
@@ -608,33 +641,10 @@ struct MixerStudio:View {
             Text("Duration · \(state.duration)s")
             Slider(value:Binding(get:{Double(state.duration)},set:{state.duration=Int($0)}),in:1...300,step:1)
             if state.options.mode != "edit" {
-                Picker("BPM",selection:$s.bpm){Text("Auto").tag(0);ForEach(30...300,id:\.self){Text(String($0)).tag($0)}}
-                TextField("Key · F# minor",text:$s.options.key)
                 TextField("Vocal language · en, tr, pt",text:$s.options.language).textInputAutocapitalization(.never)
-                Picker("Meter",selection:$s.options.meter){Text("Auto").tag("");ForEach(["2","3","4","6"],id:\.self){Text($0).tag($0)}}
                 Picker("Format",selection:$s.format){
                     Text("MP3").tag("mp3");Text("WAV 16").tag("wav16");Text("WAV 24").tag("wav24");Text("WAV Float").tag("wav32")
                 }.disabled(state.rage)
-                if state.options.mode=="text2music" {Toggle("AI planning",isOn:$s.planning).disabled(state.rage)}
-                Stepper("Variations · \(state.options.batch)",value:$s.options.batch,in:1...5)
-            }
-        }
-    }
-    @ViewBuilder private var advancedSection:some View {
-        @Bindable var s=state
-        if state.options.mode != "edit" {
-            DisclosureGroup("Advanced"){
-                TextField("Seed · random",text:$s.options.seed).keyboardType(.numberPad)
-                Stepper("Steps · \(state.options.steps)",value:$s.options.steps,in:1...100).disabled(state.rage)
-                Picker("Solver",selection:$s.options.solver){ ForEach(["euler","sde","dpm3m","stork4"],id:\.self){Text($0).tag($0)} }
-                slider("Guidance",value:$s.options.scale,range:0...15)
-                slider("Shift",value:$s.options.shift,range:0.1...10)
-                slider("Temperature",value:$s.options.temperature,range:0.1...2)
-                slider("Top P",value:$s.options.topP,range:0.1...1)
-                Stepper("Top K · \(state.options.topK)",value:$s.options.topK,in:0...100)
-                TextField("Negative prompt",text:$s.options.negative)
-                picker("Load LoRA (.safetensors)","adapter",state.adapter)
-                if state.adapter != nil {slider("LoRA weight",value:$s.options.adapterScale,range:0...2)}
             }
         }
     }

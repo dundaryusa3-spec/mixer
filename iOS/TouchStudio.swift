@@ -142,6 +142,8 @@ struct TouchStudio: View {
             } else {Text("Import audio or choose a creation to select a region.")}
         case 2:
             BeatGrid(lyrics:$s.lyrics,bpm:$s.bpm,timing:$s.timing)
+                .onAppear { if !processing { studio.previewLyrics() } }
+                .disabled(studio.busy)
             key("Use beat guide","metronome"){guide(false)}.disabled(studio.busy || processing)
             if studio.source != nil {key("Mix grid with source","waveform"){guide(true)}.disabled(studio.busy || processing)}
         default:

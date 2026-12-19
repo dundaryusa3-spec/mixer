@@ -186,7 +186,6 @@ struct BeatGrid: View {
     @State private var page=0
     @State private var selected:Int?
     @State private var anchor:[BeatPart] = []
-    @State private var tempoAnchor:Int?
     @State private var clicks=BeatClicks()
     @State private var revision=0
     @State private var lastRevision = -1
@@ -219,16 +218,6 @@ struct BeatGrid: View {
                 .lineLimit(2...4).font(.body).tint(mint)
                 .padding(12).background(Color.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:15))
             HStack(spacing:11) {
-                Text("\(tempo) BPM").font(.system(size:13,weight:.semibold,design:.monospaced))
-                    .foregroundStyle(mint).padding(.vertical,8).contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance:2).onChanged { value in
-                        if tempoAnchor == nil {tempoAnchor=tempo}
-                        let n=min(300,max(30,(tempoAnchor ?? tempo)+Int(value.translation.width/2)))
-                        if n != tempo {bpm=n;if n%5 == 0 {clicks.click(false)}}
-                    }.onEnded { _ in tempoAnchor=nil })
-                    .accessibilityAdjustableAction { direction in
-                        bpm=min(300,max(30,tempo+(direction == .increment ? 1:-1)))
-                    }
                 Spacer()
                 capsule("‹"){page=max(0,page-1)}
                 Text("BAR \(1+page/2) · \(page%2==0 ? "A":"B")")
@@ -239,7 +228,7 @@ struct BeatGrid: View {
                 sequence(width:proxy.size.width)
             }.frame(height:122)
             HStack {
-                Text("4/4  ·  \(notes.filter{!$0.air}.count) syllables")
+                Text("\(notes.filter{!$0.air}.count) syllables")
                 Spacer()
                 if let selected,notes.indices.contains(selected) {
                     let n=notes[selected]
@@ -346,7 +335,6 @@ struct BeatGrid: View {
         let fresh=await withTaskCancellationHandler(operation:{await work.value},onCancel:{work.cancel()})
         guard !Task.isCancelled else{return}
         notes=fresh;selected=nil;page=0;anchor=[]
-        if !fresh.isEmpty && !(30...300).contains(bpm){bpm=135}
         revision+=1
     }
     private func publish() async {
