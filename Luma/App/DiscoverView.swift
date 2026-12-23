@@ -47,7 +47,7 @@ struct DiscoverView: View {
         }
         .navigationTitle("New Music")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { RageMaxButton(section: "Discover") }
+            ToolbarItem(placement: .topBarLeading) { MixerAIButton(section: "Discover") }
             ToolbarItem(placement: .topBarTrailing) {
                 ProfileToolbarButton { model.isProfilePresented = true }
             }

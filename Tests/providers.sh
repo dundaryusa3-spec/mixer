@@ -25,6 +25,6 @@ fi
 "$compiler" -swift-version 6 -parse-as-library \
     "$work/Song.swift" "$core/JSON/JSON.swift" \
     "$lyrics/Lyrics.swift" "$work/LyricsFormats.swift" "$work/LyricsClient.swift" \
-    "$lyrics/LumaCatalogues.swift" "$lyrics/AMLL.swift" "$here/providers.swift" \
+    "$here/providers.swift" \
     -o "$work/providers"
 "$work/providers"

@@ -14,7 +14,7 @@ struct FullPlayerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("luma.immersiveArtwork") private var immersive = true
     @AppStorage("luma.lyrics.animation") private var animation = "pendolo"
-    private var clockwork: Bool { animation != "native" }
+    private var clockwork: Bool { true }
     @Binding var panel: NowPlayingView.Panel
     let close: () -> Void
     @State private var showEQ = false
@@ -35,8 +35,7 @@ struct FullPlayerView: View {
             let size = CGSize(width: proxy.size.width, height: proxy.size.height + top + bottom)
             let layout = ImmersivePlayerMetrics(size: size, topInset: top, bottomInset: bottom)
             ZStack {
-                LumaPlayerBackground(artwork: player.current?.artwork, playing: player.wantsToPlay)
-                    .opacity(surface == .lyrics && clockwork ? 0.12 : 1)
+                PlayerBackdrop()
                     .allowsHitTesting(false)
                 movingArtwork(layout)
                 if focusLyrics && surface == .lyrics {

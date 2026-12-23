@@ -17,6 +17,15 @@ struct LumaApp: App {
     @State private var container: AppModel
 
     init() {
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "mixer.rage") || defaults.bool(forKey: "mixer.rage.max") {
+            defaults.set(true, forKey: "mixer.pro")
+        }
+        defaults.removeObject(forKey: "mixer.rage")
+        defaults.removeObject(forKey: "mixer.rage.max")
+        if !FoliaAnimations.modes.contains(defaults.string(forKey: "luma.lyrics.animation") ?? "") {
+            defaults.set("pendolo", forKey: "luma.lyrics.animation")
+        }
         let model = AppModel()
         _container = State(initialValue: model)
         // Siri can start the process before the first scene appears.

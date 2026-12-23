@@ -15,8 +15,7 @@ struct MixerSurface: View {
 }
 
 private struct MixerLook: DynamicProperty {
-    @AppStorage("mixer.rage") var rage = false
-    @AppStorage("mixer.rage.max") var rageMax = false
+    @AppStorage("mixer.pro") var pro = false
     @AppStorage("mixer.look") var enabled = false
     @AppStorage("mixer.x") var x = 0.5
     @AppStorage("mixer.y") var y = 0.5
@@ -31,8 +30,7 @@ private struct MixerLook: DynamicProperty {
     var force: Double { z.isFinite ? min(1, max(0, z)) : 0 }
     var spread: Double { width.isFinite ? min(1, max(0, width)) : 0.5 }
     var accent: Color {
-        if rageMax && rage { return Color(red: 0.20, green: 0.38, blue: 1) }
-        if rage { return Color(red: 1, green: 0.16, blue: 0.22) }
+        if pro { return .blue }
         return Color(hue: x.isFinite ? min(1, max(0, x)) : 0.5,
                      saturation: 0.72, brightness: 0.84 + 0.16 * glow)
     }
@@ -53,27 +51,26 @@ struct MixerRootLook: ViewModifier {
     func body(content: Content) -> some View {
         content
             .tint(look.active ? look.accent : nil)
-            .animation(.easeInOut(duration:0.95),value:look.rage)
-            .animation(.easeInOut(duration:0.95),value:look.rageMax)
+            .animation(.easeInOut(duration:0.95),value:look.pro)
 
     }
 }
 
-private struct PlayerBackdrop: View {
+struct PlayerBackdrop: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         if scheme == .dark {
             ZStack {
-                Color(white: 0.035)
+                Color(red: 0.025, green: 0.032, blue: 0.052)
                 Canvas { context, size in
                     let w = size.width
                     let h = size.height
                     context.addFilter(.blur(radius: min(w, h) * 0.17))
                     let upper = CGRect(x: -0.28 * w, y: 0.02 * h, width: 0.92 * w, height: 0.42 * h)
                     let lower = CGRect(x: 0.54 * w, y: 0.49 * h, width: 0.82 * w, height: 0.36 * h)
-                    context.fill(Path(ellipseIn: upper), with: .color(Color(white: 0.24)))
-                    context.fill(Path(ellipseIn: lower), with: .color(Color(white: 0.19)))
+                    context.fill(Path(ellipseIn: upper), with: .color(Color(red: 0.18, green: 0.22, blue: 0.31)))
+                    context.fill(Path(ellipseIn: lower), with: .color(Color(red: 0.09, green: 0.12, blue: 0.18)))
                 }
             }
             .clipped()
@@ -109,7 +106,7 @@ struct MixerPlainPlayer: View {
                     if !Task.isCancelled && next.duration(to: clock.now) < .milliseconds(45) { pulse &+= 1 }
                 }
             }
-            .sensoryFeedback(.impact(weight: .light, intensity: look.rage ? 0.59 : 0.31), trigger: pulse)
+            .sensoryFeedback(.impact(weight: .light, intensity: look.pro ? 0.59 : 0.31), trigger: pulse)
     }
 }
 #endif

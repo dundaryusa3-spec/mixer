@@ -31,8 +31,7 @@ try {
     });
     await page.goto(url);
     await page.waitForFunction(() => window.messages.some(m => m.type === 'ready'), null, {timeout:15000});
-    const modes = ['pendolo','cadenza','cappella','claddagh','classic','diorama','nebbia','fume','hanabi','lumiere',
-        'machi','metaphor','monet','partita','sonnet','still','tempera','tilt','tune'];
+    const modes = ['diorama','pendolo','lumiere','hanabi'];
     for (const mode of modes) {
         await page.evaluate(mode => {
             const lines = Array.from({length:10}, (_,i) => ({time:i*3, end:(i+1)*3, text:'Night sky ' + i,
@@ -55,7 +54,7 @@ try {
         await page.evaluate(() => window.messages.length=0);
     }
     assert.deepEqual(errors, []);
-    console.log('All 19 modes mounted and received both lines.');
+    console.log('All 4 modes mounted and received both lines.');
 } finally {
     await browser.close();
     server.close();

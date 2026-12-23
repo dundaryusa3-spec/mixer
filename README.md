@@ -1,6 +1,6 @@
 # Mixer for iPhone
 
-This Luma iPhone edition uses the Mixer catalog and native playback session. Home, Discover, Radio, Library and Search use local profiles without a sign-in prompt. Luma server sync and Last.fm are disabled. Now Playing uses the cover photo, portrait controls, queue, lyrics and native crossfade. The app keeps the existing bundle identifier, library, widgets, EQ, listening modes and profile chat history. It does not install music synthesis models. Existing recordings remain on disk.
+This Luma iPhone edition uses the Mixer catalog and native playback session. Home, Discover, Radio, Library and Search use local profiles without a sign-in prompt. Luma server sync and Last.fm are disabled. Now Playing uses the cover photo, portrait controls, queue, lyrics and native crossfade. The app keeps the existing bundle identifier, library, widgets, EQ, Standard and Pro listening modes and profile chat history. It does not install music synthesis models. Existing recordings remain on disk.
 
 ## Best Part Loop
 
@@ -10,9 +10,9 @@ Analysis uses audio levels, repetition and beat grids. It runs on the device and
 
 ## Lyrics
 
-Open **Lyrics → stacked cards** or **… → Lyrics animation**. The selection is stored locally. Pendolo is the initial clockwork style. The expand icon opens landscape on iPhone. All 19 Folia styles share the original native playhead, lyric corrections and provider timestamps. Clockwork and Scrolling are separate native alternatives. The native clockwork stays available if the embedded renderer fails. Untimed lyrics stay scrollable.
+Open **Lyrics → stacked cards** or **… → Lyrics animation**. The selection is stored locally. Pendolo is the initial clockwork style. The expand icon opens landscape on iPhone. The four selected Folia styles (Diorama, Pendolo, Lumiere, Hanabi) share the original native playhead, lyric corrections and provider timestamps. The native clockwork stays available if the embedded renderer fails. Untimed lyrics stay scrollable.
 
-Settings → Lyrics lets you reorder and disable providers. NetEase and AMLL DB use public metadata lookup. QQ Music and KuGou use the BetterLyrics service with individual toggles. AMLL searches all indexed catalogs including Spotify and Apple Music metadata. Direct authenticated Spotify and Apple Music sessions are excluded. Availability varies by song, provider and region.
+Settings → Lyrics lets you reorder and disable providers. The original YouLyPlus, BetterLyrics and LRCLIB are the only providers. Availability varies by song, provider and region.
 
 ## Chat
 
@@ -22,7 +22,7 @@ The default conversational model is Apple's on-device Foundation Models framewor
 
 ## Build
 
-Use Node 24 and npm for a clean source build. Run `bash build.sh --prepare` to retrieve the pinned source and apply the patches, `bash build.sh --test` to check integration, command routing, EQ response and Swift syntax, and `bash build.sh` to produce `Mixer-Luma.ipa` on macOS with Xcode 26. GitHub Actions requires an Intel macOS 26 runner for the IPA. Sign the package for your own device before installing. Reuse your existing signing identity to keep app storage.
+Use Node 24 and npm for a clean source build. Run `bash build.sh --prepare` to retrieve the pinned source and apply the patches, `bash build.sh --test` to check integration, command routing, EQ response and Swift syntax, and `bash build.sh` to produce `Mixer-Luma.ipa` on macOS with Xcode 26. GitHub Actions uses macOS 26 Intel and Apple Silicon runners on separate branches for the IPA. Sign the package for your own device before installing. Reuse your existing signing identity to keep app storage.
 
 In GitHub Actions, `Mixer-Xcode` contains the prepared project in `Source/Luma.xcodeproj` and the build scripts. The separate `Mixer-iPhone` artifact contains the IPA only after Xcode finishes successfully.
 
