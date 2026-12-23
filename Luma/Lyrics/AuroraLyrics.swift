@@ -6,6 +6,7 @@ import KodaCore
 struct AuroraLyrics: View {
     let lines: [LyricLine]
     let current: Int?
+    var waiting: Bool = false
     let interlude: Interlude?
     let offset: TimeInterval
     let extra: (LyricLine) -> String?
@@ -25,10 +26,10 @@ struct AuroraLyrics: View {
                     .position(geometry.center)
                     .id(player.current?.id)
                 pointer(geometry)
-                ForEach(visible, id: \.self) { i in
+                ForEach(waiting ? [] : Array(visible), id: \.self) { i in
                     orbitLine(i, geometry: geometry)
                 }
-                if let interlude {
+                if !waiting, let interlude {
                     InterludeDots(interlude: interlude)
                         .frame(width: geometry.textWidth, alignment: .leading)
                         .position(x: geometry.start + geometry.textWidth / 2, y: geometry.center.y)

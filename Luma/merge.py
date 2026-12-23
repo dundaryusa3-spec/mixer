@@ -59,7 +59,7 @@ def player(root):
         anchor = '            if isWide { wideLayout } else { tallLayout }'
         assert source.count(anchor) == 1
         source = source.replace(anchor, '''            #if os(iOS)
-            if isWide { wideLayout } else { FullPlayerView(panel: $panel, close: close) }
+            if isWide { wideLayout.background { FoliaBackdropTint() } } else { FullPlayerView(panel: $panel, close: close) }
             #else
             if isWide { wideLayout } else { tallLayout }
             #endif''')
