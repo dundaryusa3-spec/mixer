@@ -27,15 +27,24 @@ if [[ "${1:-}" == --prepare ]]; then
   exit 0
 fi
 
+if [[ "${1:-}" == --test ]]; then
+  python3 Tests/integration.py Source
+  compiler=swiftc
+  if [[ "$(uname -s)" == Darwin ]]; then compiler=$(xcrun --find swiftc); fi
+  "$compiler" --version
+  "$compiler" -swift-version 6 -parse-as-library iOS/MixerIntent.swift Tests/intent.swift -o "$work/intent"
+  "$work/intent"
+  playback=Source/KodaCore/Sources/KodaCore/Playback
+  { echo 'import Foundation'; sed -n '/^nonisolated struct Biquad {/,$p' "$playback/AutoMix/TransitionDSP.swift"; } > "$work/Biquad.swift"
+  "$compiler" -swift-version 6 -parse-as-library "$work/Biquad.swift" "$playback/Equalizer.swift" Tests/rage_eq.swift -o "$work/rage-eq"
+  "$work/rage-eq"
+  "$compiler" -frontend -parse -target arm64-apple-ios26.0 iOS/*.swift Source/Koda/Player/NowPlayingView.swift Source/Koda/App/RootView.swift
+  exit 0
+fi
+
 if [[ "$(uname -s)" != Darwin ]]; then
   echo 'The iPhone build requires macOS and Xcode 26 or later.' >&2
   exit 1
-fi
-if [[ "${1:-}" == --test ]]; then
-  python3 Tests/integration.py Source
-  xcrun swiftc -swift-version 6 -parse-as-library iOS/MixerIntent.swift Tests/intent.swift -o "$work/intent"
-  "$work/intent"
-  exit 0
 fi
 
 if ! xcodebuild -project Source/Koda.xcodeproj -scheme Koda -configuration Release \

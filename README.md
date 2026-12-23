@@ -10,6 +10,8 @@ The default conversational model is Apple's on-device Foundation Models framewor
 
 ## Build
 
-Run `bash build.sh --prepare` to retrieve the pinned source and apply the patches, `bash build.sh --test` to check integration and command routing, and `bash build.sh` to produce `Mixer-iKoda.ipa` on macOS with Xcode 26. Sign the package for your own device before installing. Reuse your existing signing identity to keep app storage.
+Run `bash build.sh --prepare` to retrieve the pinned source and apply the patches, `bash build.sh --test` to check integration, command routing, EQ response and Swift syntax, and `bash build.sh` to produce `Mixer-iKoda.ipa` on macOS with Xcode 26. Sign the package for your own device before installing. Reuse your existing signing identity to keep app storage.
+
+In GitHub Actions, `Mixer-Xcode` contains the prepared project in `Source/Koda.xcodeproj` and the build scripts. The separate `Mixer-iPhone` artifact contains the IPA only after Xcode finishes successfully.
 
 Derived from [iKoda by Ivorisnoob](https://github.com/Ivorisnoob/iKoda/tree/44fb8e1415c33fc9e8c1ced36e276ca88e406064) under GPLv3. The pinned upstream source and these patches form the corresponding source. Modified 23 December 2026.

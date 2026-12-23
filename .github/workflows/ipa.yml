@@ -19,7 +19,7 @@ jobs:
     runs-on: ${{ inputs.host || (contains(github.event.head_commit.message, '[compat-check]') && 'macos-15') || (contains(github.event.head_commit.message, '[arm-check]') && 'macos-26' || 'macos-26-intel') }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Check macOS and Xcode
@@ -39,27 +39,32 @@ jobs:
         run: bash build.sh --test
       - name: Compile arm64 and package Mixer
         run: bash build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: Mixer-iPhone
           path: Mixer-iKoda.ipa
           if-no-files-found: error
           compression-level: 0
 
-  commands:
-    if: contains(github.event.head_commit.message, '[compat-check]') || inputs.host == 'macos-15'
+  source:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Test chat routing without a macOS runner
-        run: |
-          swiftc --version
-          swiftc -swift-version 6 -parse-as-library iOS/MixerIntent.swift Tests/intent.swift -o "$RUNNER_TEMP/intent"
-          "$RUNNER_TEMP/intent"
-      - name: Verify pinned source and artwork integration
-        run: |
-          bash build.sh --prepare
-          python3 Tests/integration.py Source
+      - name: Verify commands, 31-band EQ and artwork integration
+        run: bash build.sh --test
+      - name: Package fully integrated Xcode source
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Mixer-Xcode
+          if-no-files-found: error
+          path: |
+            Source/
+            Tests/
+            iOS/
+            integrate.py
+            build.sh
+            LICENSE
+            README.md
