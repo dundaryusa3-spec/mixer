@@ -36,8 +36,9 @@ type Track = {
     reduceMotion: boolean;
     fontScale: number;
     daylight?: boolean;
+    backgroundRGB?: number;
 };
-type Tick = { time: number; index: number; paused: boolean; bass: number; mid: number; high: number };
+type Tick = { waiting?: boolean; time: number; index: number; paused: boolean; bass: number; mid: number; high: number };
 type Message = { type: 'ready' } | { type: 'seek'; time: number } | { type: 'error'; message: string };
 
 declare global {
@@ -129,7 +130,7 @@ let frame = 0;
 let revision = 0;
 
 function seek(time: number) {
-    if (Number.isFinite(time)) post({ type: 'seek', time: Math.max(0, time) });
+    if (!clock.waiting && Number.isFinite(time)) post({ type: 'seek', time: Math.max(0, time) });
 }
 function paint() {
     if (!track) return;
@@ -139,7 +140,10 @@ function paint() {
     const entry = getVisualizerRegistryEntry(mode);
     const dial = mode === 'pendolo';
     const wide = window.innerWidth > window.innerHeight * 1.12;
-    const palette: Theme = track.daylight ? { ...theme, backgroundColor: "#f3f5f8", primaryColor: "#182331", secondaryColor: "#4c6275", accentColor: "#24558f" } : dial ? glass : theme;
+    const basePalette: Theme = track.daylight ? { ...theme, backgroundColor: "#f3f5f8", primaryColor: "#182331", secondaryColor: "#4c6275", accentColor: "#24558f" } : dial ? glass : theme;
+    const palette = track.backgroundRGB == null ? basePalette : {
+        ...(dial ? glass : theme), backgroundColor: '#' + track.backgroundRGB.toString(16).padStart(6, '0'),
+    };
     const tunes = dial ? { ...visualizerTunings, pendolo: {
         ...DEFAULT_PENDOLO_TUNING, ...visualizerTunings.pendolo, wheelCenterX: wide ? 0.211 : 0.067,
         arcRadius: wide ? Math.min(0.55, 0.317 * window.innerWidth / window.innerHeight - 0.06) : 0.31,
@@ -150,7 +154,7 @@ function paint() {
         <Boundary key={revision}>
             <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', backgroundColor: 'transparent', color: palette.primaryColor }}
                 onClick={entry.seeksOnLineClick ? undefined : event => {
-                    if (event.defaultPrevented || clock.index < 0) return;
+                    if (clock.waiting || event.defaultPrevented || clock.index < 0) return;
                     const selected = lines[clock.index];
                     if (selected && selected.fullText && (event.target as Element).closest('button, a, input') === null) {
                         seek(selected.startTime);
@@ -165,7 +169,8 @@ function paint() {
                     coverUrl={cover || null} theme={palette} subtitleTheme={palette} isDaylight={!!track.daylight}
                     staticMode={reduceMotion} backgroundStaticMode={reduceMotion}
                     lyricsFontScale={font} subtitleFontScale={font}
-                    showText showHarmonySubtitle showSubtitleTranslation isPlayerChromeHidden
+                    showText={!clock.waiting} showHarmonySubtitle={!clock.waiting}
+                    showSubtitleTranslation={!clock.waiting} isPlayerChromeHidden
                     onLyricLineSeek={seek}
                 />
             </div>
@@ -198,7 +203,7 @@ function animate(now: number) {
 window.mixerTick = tick => {
     if (!track) return;
     const index = Number.isInteger(tick.index) && tick.index >= 0 && tick.index < lines.length ? tick.index : -1;
-    const changed = clock.index !== index || clock.paused !== tick.paused;
+    const changed = clock.waiting !== tick.waiting || clock.index !== index || clock.paused !== tick.paused;
     clock = { ...tick, index, time: number(tick.time) };
     anchor = performance.now();
     if (clock.paused) {

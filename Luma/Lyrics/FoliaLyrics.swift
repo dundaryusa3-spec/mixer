@@ -4,10 +4,34 @@ import UIKit
 import WebKit
 
 enum FoliaAnimations {
+    static func backdropRGB(_ mode: String) -> Int {
+        switch normalized(mode) {
+        case "diorama": 0x102E32
+        case "lumiere": 0x292044
+        case "hanabi": 0x380F28
+        default: 0x010104
+        }
+    }
+
     static let modes = [
         "diorama", "pendolo", "lumiere", "hanabi"
     ]
     static func normalized(_ mode: String) -> String { modes.contains(mode) ? mode : "pendolo" }
+}
+
+struct FoliaBackdropTint: View {
+    @AppStorage("luma.lyrics.animation") private var mode = "pendolo"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let rgb = FoliaAnimations.backdropRGB(mode)
+        Color(.sRGB, red: Double(rgb >> 16) / 255,
+              green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+            .opacity(0.91)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: mode)
+    }
 }
 
 struct FoliaStyleMenu: View {
@@ -87,20 +111,20 @@ struct FoliaLyrics: View {
             let current = Lyrics.index(of: time, in: lines)
             Group {
                 if FoliaAnimations.modes.contains(mode) && failed != mode {
-                    FoliaScreen(config: config, time: time, index: current ?? -1,
+                    FoliaScreen(config: config, time: time, index: current ?? -1, waiting: waiting,
                                 paused: !player.wantsToPlay || player.isBuffering,
                                 bands: player.mixerSpectrum,
                                 seek: { player.seek(to: max(0, $0 + offset)) },
                                 failure: { failed = mode })
                         .overlay(alignment: .bottomTrailing) {
-                            if let current, lines.indices.contains(current) {
+                            if !waiting, let current, lines.indices.contains(current) {
                                 Button { share(lines[current]) } label: {
                                     Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
                                 }.accessibilityLabel("Share lyrics")
                             }
                         }
                 } else {
-                    AuroraLyrics(lines: lines, current: current,
+                    AuroraLyrics(lines: lines, current: current, waiting: waiting,
                                  interlude: Interlude(lines: lines, current: current, time: time),
                                  offset: offset, extra: extra, share: share)
                         .overlay(alignment: .bottom) {
@@ -111,9 +135,15 @@ struct FoliaLyrics: View {
                         }
                 }
             }
-            .opacity(waiting ? 0 : 1)
-            .allowsHitTesting(!waiting)
-            .accessibilityHidden(waiting)
+            .overlay {
+                if waiting {
+                    Text(verbatim: "…")
+                        .font(.system(size: 40, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.6), radius: 5)
+                        .allowsHitTesting(false)
+                }
+            }
         }
         .onChange(of: mode) { failed = nil }
         .task(id: coverURL) {
@@ -166,7 +196,7 @@ private struct FoliaConfig: Equatable {
         }
         return ["title": title, "artist": artist, "album": album, "cover": cover ?? "",
                 "duration": duration.isFinite ? duration : 0, "mode": mode, "reduceMotion": reduced,
-                "fontScale": scale, "daylight": daylight, "lines": content]
+                "backgroundRGB": FoliaAnimations.backdropRGB(mode), "fontScale": scale, "daylight": daylight, "lines": content]
     }
 }
 
@@ -174,6 +204,7 @@ private struct FoliaScreen: UIViewRepresentable {
     let config: FoliaConfig
     let time: Double
     let index: Int
+    let waiting: Bool
     let paused: Bool
     let bands: SIMD3<Float>
     let seek: (Double) -> Void
@@ -231,7 +262,7 @@ private struct FoliaScreen: UIViewRepresentable {
 
         func send() {
             guard let view, ready, !pending, screen.time.isFinite else { return }
-            let tick: [String: Any] = ["time": screen.time, "paused": screen.paused, "index": screen.index,
+            let tick: [String: Any] = ["waiting": screen.waiting, "time": screen.time, "paused": screen.paused, "index": screen.index,
                                        "bass": Double(screen.bands.x), "mid": Double(screen.bands.y),
                                        "high": Double(screen.bands.z)]
             var args: [String: Any] = ["tick": tick]
