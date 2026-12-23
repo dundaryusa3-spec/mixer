@@ -1,0 +1,56 @@
+name: Mixer Windows x64
+on:
+  push:
+    branches: [studio-core-part1]
+    paths:
+      - 'Windows/**'
+      - '.github/workflows/windows.yml'
+      - 'Generate.cpp'
+      - 'Mixer.h'
+      - 'MorphCurve.hpp'
+      - 'models.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install desktop dependencies
+        working-directory: Windows
+        run: npm install --no-audit --no-fund
+      - name: Test Windows modules
+        working-directory: Windows
+        run: npm test
+      - uses: actions/cache/restore@v4
+        id: native
+        with:
+          path: Windows/engine
+          key: mixer-win64-v1-${{ hashFiles('Windows/engine.ps1','Windows/renderer.cpp','Generate.cpp','Mixer.h','MorphCurve.hpp','models.json') }}
+      - name: Compile ACE-Step for x64
+        if: steps.native.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./Windows/engine.ps1
+      - uses: actions/cache/save@v4
+        if: steps.native.outputs.cache-hit != 'true'
+        with:
+          path: Windows/engine
+          key: ${{ steps.native.outputs.cache-primary-key }}
+      - name: Package and launch Mixer.exe
+        if: hashFiles('Windows/main.cjs') != ''
+        working-directory: Windows
+        run: npm run package
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('Windows/main.cjs') != ''
+        with:
+          name: Mixer-Windows-x64
+          path: Windows/dist/Mixer-win32-x64/
+          compression-level: 5
+          if-no-files-found: error
