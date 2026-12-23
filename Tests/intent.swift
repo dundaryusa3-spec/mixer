@@ -4,6 +4,7 @@ import Foundation
 struct MixerIntentTests {
     static func main() {
         let cases: [(String, MixerIntent)] = [
+            ("Open discover", .open(.discover)), ("Keşfeti aç", .open(.discover)),
             ("open player", .open(.player)), ("play my liked songs", .liked),
             ("Beğendiklerimi çal", .liked), ("Beğendiklerimi aç", .open(.liked)),
             ("open library", .open(.library)), ("increase bass", .bass(3)),

@@ -43,6 +43,7 @@ struct RageMaxButton: View {
             let tab: AppTab
             switch target {
             case .home: tab = .home
+            case .discover: tab = .discover
             case .radio: tab = .radio
             case .search: tab = .search
             default: tab = .library

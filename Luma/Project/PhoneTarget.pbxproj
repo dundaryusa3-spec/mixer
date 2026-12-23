@@ -1,0 +1,34 @@
+		DBA4A7502F9BBFCB008BC5A9 /* Luma */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DBA4A7722F9BBFCC008BC5A9 /* Build configuration list for PBXNativeTarget "Luma" */;
+			buildPhases = (
+				DBA4A74D2F9BBFCB008BC5A9 /* Sources */,
+				DBA4A74E2F9BBFCB008BC5A9 /* Frameworks */,
+				DBA4A74F2F9BBFCB008BC5A9 /* Resources */,
+				DB04DC122FB3CA280077CCD3 /* Embed Foundation Extensions */,
+				AC7C00000000000000000014 /* Embed Watch Content */,
+				FB0010000000000000000008 /* Crashlytics dSYM Upload */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DB04DC092FB3C9950077CCD3 /* PBXTargetDependency */,
+				DB04DC0D2FB3C9EE0077CCD3 /* PBXTargetDependency */,
+				DB04DC112FB3CA280077CCD3 /* PBXTargetDependency */,
+				AC7C00000000000000000012 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				DBA4A7532F9BBFCB008BC5A9 /* Luma */,
+			);
+			name = Luma;
+			packageProductDependencies = (
+				FB0010000000000000000002 /* FirebaseCore */,
+				FB0010000000000000000005 /* FirebasePerformance */,
+				FB0010000000000000000007 /* FirebaseCrashlytics */,
+				DBA4A77C2F9BE3C8008BC5A9 /* SwiftSonic */,
+				DB2EFE082FBF805C00C2C11F /* AudioStreaming */,
+			);
+			productName = Luma;
+			productReference = DBA4A7512F9BBFCB008BC5A9 /* Luma.app */;
+			productType = "com.apple.product-type.application";
+		};

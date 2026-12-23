@@ -22,8 +22,11 @@ if [[ ! -f Source/Koda.xcodeproj/project.pbxproj ]]; then
   mv "$work/Source" Source
 fi
 python3 integrate.py
+if [[ "${1:-}" != --test && ! -s Source/FoliaPlayer/index.html ]]; then
+  bash Folia/build.sh
+fi
 if [[ "${1:-}" == --prepare ]]; then
-  echo 'Prepared Source/Koda.xcodeproj'
+  echo 'Prepared Source/Luma.xcodeproj'
   exit 0
 fi
 
@@ -32,6 +35,7 @@ if [[ "${1:-}" == --test ]]; then
   compiler=swiftc
   if [[ "$(uname -s)" == Darwin ]]; then compiler=$(xcrun --find swiftc); fi
   "$compiler" --version
+  bash Tests/providers.sh Source "$compiler"
   "$compiler" -swift-version 6 -parse-as-library iOS/MixerIntent.swift Tests/intent.swift -o "$work/intent"
   "$work/intent"
   playback=Source/KodaCore/Sources/KodaCore/Playback
@@ -43,6 +47,8 @@ if [[ "${1:-}" == --test ]]; then
   "$compiler" -swift-version 6 -parse-as-library "$work/Biquad.swift" "$playback/Equalizer.swift" Tests/rage_eq.swift -o "$work/rage-eq"
   "$work/rage-eq"
   "$compiler" -frontend -parse -target arm64-apple-ios26.0 iOS/*.swift "$playback/Player.swift" "$playback/AutoMix/AutoMixAnalyzer.swift" Source/Koda/Player/NowPlayingView.swift Source/Koda/App/RootView.swift Source/Koda/Images/ArtworkView.swift
+  find Source/Luma -name '*.swift' -print0 | xargs -0 "$compiler" -frontend -parse -target arm64-apple-ios26.0
+  "$compiler" -frontend -parse -target arm64-apple-ios26.0 Source/Koda/Player/KaraokeLyrics.swift Source/Koda/App/AppModel.swift Source/Koda/Screens/Profile*.swift Source/Koda/Screens/SettingsView.swift Source/Koda/Onboarding/OnboardingView.swift
   exit 0
 fi
 
@@ -51,7 +57,7 @@ if [[ "$(uname -s)" != Darwin ]]; then
   exit 1
 fi
 
-if ! xcodebuild -project Source/Koda.xcodeproj -scheme Koda -configuration Release \
+if ! xcodebuild -project Source/Luma.xcodeproj -scheme Luma -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
   DEVELOPMENT_TEAM="" ENABLE_DEBUG_DYLIB=NO build >build.log 2>&1; then
@@ -61,17 +67,18 @@ if ! xcodebuild -project Source/Koda.xcodeproj -scheme Koda -configuration Relea
 fi
 
 mkdir "$work/Payload"
-app="$work/Payload/Koda.app"
-ditto build/Build/Products/Release-iphoneos/Koda.app "$app"
+app="$work/Payload/Luma.app"
+ditto build/Build/Products/Release-iphoneos/Luma.app "$app"
 cp Source/LICENSE "$app/iKoda-LICENSE.txt"
 cp LICENSE "$app/Mixer-LICENSE.txt"
 plutil -lint "$app/Info.plist"
-lipo "$app/Koda" -verify_arch arm64
+test -s "$app/FoliaPlayer/index.html"
+lipo "$app/Luma" -verify_arch arm64
 codesign --force --sign - "$app/PlugIns/KodaShare.appex"
 codesign --force --sign - --entitlements Source/Koda-iOS.entitlements "$app/PlugIns/KodaWidgets.appex"
 codesign --force --sign - --entitlements Source/Koda-iOS.entitlements "$app"
 codesign --verify --deep --strict "$app"
-(cd "$work" && zip -qry Mixer-iKoda.ipa Payload)
-unzip -tq "$work/Mixer-iKoda.ipa"
-mv -f "$work/Mixer-iKoda.ipa" Mixer-iKoda.ipa
-shasum -a 256 Mixer-iKoda.ipa
+(cd "$work" && zip -qry Mixer-Luma.ipa Payload)
+unzip -tq "$work/Mixer-Luma.ipa"
+mv -f "$work/Mixer-Luma.ipa" Mixer-Luma.ipa
+shasum -a 256 Mixer-Luma.ipa

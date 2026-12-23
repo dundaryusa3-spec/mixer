@@ -16,6 +16,9 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
       - name: Require Intel macOS 26
         run: |
           sw_vers
@@ -31,7 +34,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: Mixer-iPhone
-          path: Mixer-iKoda.ipa
+          path: Mixer-Luma.ipa
           if-no-files-found: error
           compression-level: 0
 
@@ -42,8 +45,13 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
       - name: Test Best Part selection, chat, EQ and player integration
         run: bash build.sh --test
+      - name: Bundle and exercise all 19 Folia lyric animations
+        run: FOLIA_TEST=1 bash Folia/build.sh
       - name: Package fully integrated Xcode source
         uses: actions/upload-artifact@v7.0.2
         with:
@@ -54,6 +62,8 @@ jobs:
             Tests/
             iOS/
             Loop/
+            Luma/
+            Folia/
             integrate.py
             build.sh
             LICENSE

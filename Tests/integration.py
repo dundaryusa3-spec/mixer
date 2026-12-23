@@ -23,6 +23,7 @@ def check():
         shutil.copytree(source, root, ignore=shutil.ignore_patterns(".git", "DerivedData", ".build", "build"))
         shutil.copytree(repo / "iOS", stage / "iOS")
         shutil.copytree(repo / "Loop", stage / "Loop")
+        shutil.copytree(repo / "Luma", stage / "Luma")
         cmd = [sys.executable, str(repo / "integrate.py")]
         subprocess.run(cmd, cwd=stage, check=True)
         first = snapshot(root)
@@ -81,6 +82,24 @@ def check():
         assert "from start: TimeInterval = 0" in analyzer
         dsp = (root / "KodaCore/Sources/KodaCore/Playback/AutoMix/TransitionDSP.swift").read_text()
         assert "visualSnapshot" not in dsp and "var spectrum = SIMD3" in dsp
+        luma = (root / "Luma.xcodeproj/project.pbxproj").read_text()
+        assert "path = Luma.app;" in luma and luma.count("path = Luma;") == 1
+        assert 'DBA4A7502F9BBFCB008BC5A9 /* Luma */' in luma
+        assert '1FA79FA3307FF22C0099A7C2' not in luma
+        assert 'FoliaPlayer in Resources' in luma
+        assert 'MainTabView(' in view and 'case .discover: discoverPath.append(route)' in view
+        assert 'FullPlayerView(panel: $panel' in now_playing
+        app = (root / "Luma/App/LumaApp.swift").read_text()
+        assert '@main' in app and 'SignIn' not in app
+        assert 'music = YouTubeMusic()' in (root / "Koda/App/AppModel.swift").read_text()
+        assert 'SignIn' not in (root / 'Luma/App/MainTabView.swift').read_text()
+        screen = (root / "Luma/Lyrics/FoliaLyrics.swift").read_text()
+        for name in 'cadenza cappella claddagh classic diorama nebbia fume hanabi lumiere machi metaphor monet partita pendolo sonnet still tempera tilt tune'.split():
+            assert '"' + name + '"' in screen
+        assert 'SyncedLyrics.lead - offset' in screen
+        assert 'Lyrics.index(of: time, in: lines)' in screen
+        assert 'FoliaLyrics(lines: lines' in (root / "Koda/Player/KaraokeLyrics.swift").read_text()
+        print("Luma player, 19 animations, route integration and local profile checks passed.")
         print("iKoda integration, chat buttons, navigation, player, EQ and repeated patch checks passed.")
 
 

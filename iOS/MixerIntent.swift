@@ -1,7 +1,7 @@
 import Foundation
 
 nonisolated enum MixerDestination: String, Equatable, Sendable {
-    case home, library, search, radio, liked, downloads, recent, history
+    case home, discover, library, search, radio, liked, downloads, recent, history
     case stats, settings, profile, player, lyrics, queue, equalizer
 }
 
@@ -29,6 +29,7 @@ nonisolated enum MixerIntent: Equatable, Sendable {
     private static func destination(_ key: String) -> MixerDestination? {
         switch key {
         case "home", "home page", "ana ekran", "ana ekrani", "ana ekrana", "ana sayfa", "ana sayfayi", "ana sayfaya", "anasayfa": return .home
+        case "discover", "new music", "kesfet", "kesfeti", "yeni muzik": return .discover
         case "library", "my library", "kutuphane", "kutuphaneyi", "kutuphaneme", "kutuphanemi", "kutuphaneye", "kitaplik", "kitapligi", "kitapliga", "kitapligimi": return .library
         case "search", "search page", "arama", "aramayi", "aramaya", "arama ekranini": return .search
         case "radio", "radyo", "radyoyu", "radyoya": return .radio

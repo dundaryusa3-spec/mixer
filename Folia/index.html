@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' mixer-lyrics: 'wasm-unsafe-eval'; style-src 'self' mixer-lyrics: 'unsafe-inline'; img-src 'self' mixer-lyrics: data: blob:; font-src 'self' mixer-lyrics: data: blob:; media-src 'self' mixer-lyrics: data: blob:; worker-src 'self' mixer-lyrics: blob:; connect-src 'self' mixer-lyrics: data: blob:; base-uri 'none'; form-action 'none'">
+  <title>Mixer Lyrics</title>
+  <style>
+    html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+    html { background: #091222; color-scheme: dark; -webkit-text-size-adjust: 100%; }
+    #root { position: relative; isolation: isolate; -webkit-user-select: none; -webkit-touch-callout: none; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="./bridge.tsx"></script>
+</body>
+</html>

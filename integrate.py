@@ -328,6 +328,7 @@ if 'func updateMixerAdaptive' not in (root/player).read_text():
 
 # Keep Radio and Search plain. Apply mist only to the Home and Library roots.
 for screen in ['HomeView().id(model.roster.activeID)', 'RadioView()', 'LibraryView()', 'SearchView()']:
+    if 'MainTabView(' in (root/phone).read_text(): break
     anchor='                        '+screen+'.routeDestinations()'
     surface='MixerMist().ignoresSafeArea()' if screen.startswith(('HomeView(', 'LibraryView(')) else 'MixerSurface()'
     edit(phone,anchor,'                        '+screen+'.frame(maxWidth: .infinity, maxHeight: .infinity).background { '+surface+' }.routeDestinations()')
@@ -464,3 +465,6 @@ if 'BestPartLoopControl()' not in (root/now).read_text():
                     Menu("Best Part Loop", systemImage: "repeat") { BestPartLoopOptions() }
                     #endif
                     SongMenuItems(song: song)''')
+
+from Luma import merge
+merge.apply(root)
