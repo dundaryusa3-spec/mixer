@@ -4,33 +4,53 @@ import UIKit
 import WebKit
 
 enum FoliaAnimations {
-    static func backdropRGB(_ mode: String) -> Int {
-        switch normalized(mode) {
-        case "diorama": 0x102E32
-        case "lumiere": 0x292044
-        case "hanabi": 0x380F28
-        default: 0x010104
-        }
-    }
-
     static let modes = [
         "diorama", "pendolo", "lumiere", "hanabi"
     ]
     static func normalized(_ mode: String) -> String { modes.contains(mode) ? mode : "pendolo" }
 }
 
-struct FoliaBackdropTint: View {
+struct FoliaPlayerScene: View {
     @AppStorage("luma.lyrics.animation") private var mode = "pendolo"
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let rgb = FoliaAnimations.backdropRGB(mode)
-        Color(.sRGB, red: Double(rgb >> 16) / 255,
-              green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
-            .opacity(0.91)
+        FoliaLyrics(lines: [], offset: 0, mode: FoliaAnimations.normalized(mode),
+                    extra: { _ in nil }, share: { _ in }, backdropOnly: true)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { Color.black.opacity(0.18) }
             .ignoresSafeArea()
             .allowsHitTesting(false)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: mode)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct VocalCue: View {
+    let position: Double
+    let remaining: Double
+    let still: Bool
+
+    var body: some View {
+        let finish = still ? 1.0 : min(1.0, max(0.0, remaining / 0.36))
+        HStack(spacing: 11) {
+            ForEach(0..<3, id: \.self) { i in
+                let phase = position * 4.4 - Double(i) * 1.04
+                let pulse = still ? 0.65 : pow((1.0 + cos(phase)) * 0.5, 3.0)
+                Circle()
+                    .fill(.white)
+                    .frame(width: 9, height: 9)
+                    .shadow(color: .white.opacity(0.55 * pulse), radius: 7)
+                    .shadow(color: .black.opacity(0.45), radius: 3)
+                    .scaleEffect(0.78 + 0.42 * pulse)
+                    .opacity(0.4 + 0.6 * pulse)
+                    .offset(y: still ? 0 : -3.0 * pulse)
+            }
+        }
+        .scaleEffect(0.65 + 0.35 * finish)
+        .opacity(finish)
+        .animation(still ? nil : .linear(duration: 0.10), value: position)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Instrumental")
+        .allowsHitTesting(false)
     }
 }
 
@@ -86,6 +106,7 @@ struct FoliaLyrics: View {
     let mode: String
     let extra: (LyricLine) -> String?
     let share: (LyricLine) -> Void
+    var backdropOnly = false
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -98,11 +119,11 @@ struct FoliaLyrics: View {
         let song = player.current
         let request = LumaSleeveRequest(song?.artwork)
         let coverURL = request.hero
-        let config = FoliaConfig(mode: mode, title: song?.title ?? "", artist: song?.artistLine ?? "",
+        let config = FoliaConfig(backdropOnly: backdropOnly, mode: mode, title: song?.title ?? "", artist: song?.artistLine ?? "",
                                  album: song?.album?.title ?? "", cover: coverFor == coverURL ? cover : nil,
                                  duration: player.duration, lines: lines, extras: lines.map(extra),
                                  reduced: reduceMotion || !app.settings.lyricsMotion,
-                                 daylight: scheme == .light,
+                                 daylight: !backdropOnly && scheme == .light,
                                  scale: Double(LyricsStyle(app.settings).fontSize / 30))
         TimelineView(.periodic(from: .now, by: 0.1)) { context in
             let playback = player.position(at: context.date)
@@ -123,7 +144,7 @@ struct FoliaLyrics: View {
                                 }.accessibilityLabel("Share lyrics")
                             }
                         }
-                } else {
+                } else if !backdropOnly {
                     AuroraLyrics(lines: lines, current: current, waiting: waiting,
                                  interlude: Interlude(lines: lines, current: current, time: time),
                                  offset: offset, extra: extra, share: share)
@@ -136,12 +157,14 @@ struct FoliaLyrics: View {
                 }
             }
             .overlay {
-                if waiting {
-                    Text(verbatim: "…")
-                        .font(.system(size: 40, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.6), radius: 5)
-                        .allowsHitTesting(false)
+                if waiting && !backdropOnly {
+                    let now = playback - offset
+                    let i = Lyrics.index(of: now, in: lines) ?? -1
+                    let first = i >= 0 ? lines[i].words.first?.start : nil
+                    let next = lines.indices.contains(i + 1) ? lines[i + 1].time : player.duration - offset
+                    let target = (first ?? now) > now ? (first ?? next) : next
+                    VocalCue(position: now, remaining: target > 0 ? target - now : 1,
+                             still: reduceMotion || !app.settings.lyricsMotion)
                 }
             }
         }
@@ -167,6 +190,7 @@ private extension ImagePipeline {
 }
 
 private struct FoliaConfig: Equatable {
+    let backdropOnly: Bool
     let mode, title, artist, album: String
     let cover: String?
     let duration: TimeInterval
@@ -196,7 +220,7 @@ private struct FoliaConfig: Equatable {
         }
         return ["title": title, "artist": artist, "album": album, "cover": cover ?? "",
                 "duration": duration.isFinite ? duration : 0, "mode": mode, "reduceMotion": reduced,
-                "backgroundRGB": FoliaAnimations.backdropRGB(mode), "fontScale": scale, "daylight": daylight, "lines": content]
+                "backdropOnly": backdropOnly, "fontScale": scale, "daylight": daylight, "lines": content]
     }
 }
 
