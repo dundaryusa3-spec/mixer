@@ -54,6 +54,11 @@ def check():
         assert "animated: nil, isPlaying: false" in now_playing
         assert "private var showsMotionArt: Bool { false }" in now_playing
         assert "MixerCoverLook(" not in now_playing
+        artwork = (root / "Koda/Images/ArtworkView.swift").read_text()
+        assert "ArtworkRequest(url: url, pixels: pixels)" in artwork
+        fetch = artwork.index("let loaded = await ImagePipeline.shared.image(")
+        check = artwork.index("guard !Task.isCancelled else { return }", fetch)
+        assert fetch < check < artwork.index("image = loaded", fetch)
         player = (root / "KodaCore/Sources/KodaCore/Playback/Player.swift").read_text()
         for token in ("func setMixerGraphicEQ", "func setMixerMastering", "var mixerSpectrum", "func setMixerMorphEQ"):
             assert player.count(token) == 1, token

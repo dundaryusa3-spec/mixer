@@ -38,7 +38,7 @@ if [[ "${1:-}" == --test ]]; then
   { echo 'import Foundation'; sed -n '/^nonisolated struct Biquad {/,$p' "$playback/AutoMix/TransitionDSP.swift"; } > "$work/Biquad.swift"
   "$compiler" -swift-version 6 -parse-as-library "$work/Biquad.swift" "$playback/Equalizer.swift" Tests/rage_eq.swift -o "$work/rage-eq"
   "$work/rage-eq"
-  "$compiler" -frontend -parse -target arm64-apple-ios26.0 iOS/*.swift Source/Koda/Player/NowPlayingView.swift Source/Koda/App/RootView.swift
+  "$compiler" -frontend -parse -target arm64-apple-ios26.0 iOS/*.swift Source/Koda/Player/NowPlayingView.swift Source/Koda/App/RootView.swift Source/Koda/Images/ArtworkView.swift
   exit 0
 fi
 

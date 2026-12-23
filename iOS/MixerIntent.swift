@@ -31,7 +31,7 @@ nonisolated enum MixerIntent: Equatable, Sendable {
         case "library", "my library", "kutuphane", "kutuphaneyi", "kutuphaneme", "kutuphanemi", "kutuphaneye", "kitaplik", "kitapligi", "kitapliga", "kitapligimi": return .library
         case "search", "search page", "arama", "aramayi", "aramaya", "arama ekranini": return .search
         case "radio", "radyo", "radyoyu", "radyoya": return .radio
-        case "liked", "liked songs", "my liked songs", "favorites", "favourites", "begenilenler", "begenilenleri", "begenilenlere", "begenilen sarkilar", "begenilen sarkilari", "begendigim sarkilari", "favorilerimi", "favorileri": return .liked
+        case "liked", "liked songs", "my liked songs", "favorites", "favourites", "begenilenler", "begenilenleri", "begenilenlere", "begenilen sarkilar", "begenilen sarkilari", "begendigim sarkilari", "begendiklerimi", "begendiklerim", "favorilerimi", "favorileri": return .liked
         case "downloads", "my downloads", "indirilenler", "indirilenleri", "indirmeleri", "indirilenlere": return .downloads
         case "recent", "recently played", "son calinanlar", "son calinanlari", "son dinlediklerimi": return .recent
         case "history", "listening history", "gecmis", "gecmisi", "gecmise", "dinleme gecmisini": return .history

@@ -332,7 +332,27 @@ for screen in ['HomeView().id(model.roster.activeID)', 'RadioView()', 'LibraryVi
     surface='MixerMist().ignoresSafeArea()' if screen.startswith(('HomeView(', 'LibraryView(')) else 'MixerSurface()'
     edit(phone,anchor,'                        '+screen+'.frame(maxWidth: .infinity, maxHeight: .infinity).background { '+surface+' }.routeDestinations()')
 
-# Clear a stale cover when playback moves to a track without usable artwork.
+# Artwork downloads are shared. A cancelled view task can still get the old result.
+artworkView = 'Koda/Images/ArtworkView.swift'
+if 'struct ArtworkRequest: Equatable' not in (root/artworkView).read_text():
+    edit(artworkView, '''        .task(id: url) {
+            guard let url else {''', '''        .task(id: url) {
+            guard !Task.isCancelled else { return }
+            guard let url else {''')
+    edit(artworkView, '''            let loaded = await ImagePipeline.shared.image(url, pixels: pixels)
+            withAnimation(.easeOut(duration: 0.2)) { image = loaded }''', '''            image = nil
+            let loaded = await ImagePipeline.shared.image(url, pixels: pixels)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { image = loaded }''')
+    edit(artworkView, '        .task(id: url) {', '        .task(id: ArtworkRequest(url: url, pixels: pixels)) {')
+    edit(artworkView, '    private var pixels: Int {', '''    private nonisolated struct ArtworkRequest: Equatable {
+        let url: URL?
+        let pixels: Int
+    }
+
+    private var pixels: Int {''')
+
+# Clear a stale palette when playback moves to a track without usable artwork.
 paletteFile='Koda/Images/Palette.swift'
 edit(paletteFile, '        guard let url = artwork?.url(pixels: 200), url != loadedFor else { return }', '''        guard !Task.isCancelled else { return }
         guard let url = artwork?.url(pixels: 200) else {
