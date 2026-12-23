@@ -3,23 +3,29 @@ on:
   push:
     branches: [ios-mixer-chat]
   workflow_dispatch:
+    inputs:
+      host:
+        description: macOS 26 build host
+        type: choice
+        options: [macos-26-intel, macos-26]
+        default: macos-26-intel
 permissions:
   contents: read
 concurrency:
-  group: mixer-ios-chat-${{ github.ref }}
+  group: mixer-ios-chat-${{ github.ref }}-${{ inputs.host || (contains(github.event.head_commit.message, '[arm-check]') && 'macos-26' || 'macos-26-intel') }}
   cancel-in-progress: true
 jobs:
   iphone:
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.host || (contains(github.event.head_commit.message, '[arm-check]') && 'macos-26' || 'macos-26-intel') }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check Intel macOS and Xcode
+      - name: Check macOS and Xcode
         run: |
           sw_vers
-          test "$(uname -m)" = x86_64
+          uname -m
           test "$(sw_vers -productVersion | cut -d. -f1)" = 26
           xcodebuild -version
       - name: Verify assistant commands and player integration
