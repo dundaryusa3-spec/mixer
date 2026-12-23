@@ -33,7 +33,7 @@ fi
 if [[ "${1:-}" == --test ]]; then
   python3 Tests/integration.py Source
   compiler=swiftc
-  ios_compiler=(swiftc)
+  ios_compiler=(swiftc -frontend -parse)
   if [[ "$(uname -s)" == Darwin ]]; then
     export MIXER_HOST_SWIFTC="$(xcrun --sdk macosx --find swiftc)"
     export MIXER_HOST_SDK="$(xcrun --sdk macosx --show-sdk-path)"
@@ -47,7 +47,7 @@ exec "$MIXER_HOST_SWIFTC" -sdk "$MIXER_HOST_SDK" "$@"
 SWIFT_WRAPPER
     chmod +x "$work/host-swiftc"
     compiler="$work/host-swiftc"
-    ios_compiler=("$(xcrun --sdk iphoneos --find swiftc)" -sdk "$(xcrun --sdk iphoneos --show-sdk-path)")
+    ios_compiler=("$(xcrun --sdk iphoneos --find swiftc)" -frontend -parse -sdk "$(xcrun --sdk iphoneos --show-sdk-path)")
   fi
   "$compiler" --version
   bash Tests/providers.sh Source "$compiler"
@@ -61,9 +61,9 @@ SWIFT_WRAPPER
   { echo 'import Foundation'; sed -n '/^nonisolated struct Biquad {/,$p' "$playback/AutoMix/TransitionDSP.swift"; } > "$work/Biquad.swift"
   "$compiler" -swift-version 6 -parse-as-library "$work/Biquad.swift" "$playback/Equalizer.swift" Tests/rage_eq.swift -o "$work/rage-eq"
   "$work/rage-eq"
-  "${ios_compiler[@]}" -frontend -parse -target arm64-apple-ios26.0 iOS/*.swift "$playback/Player.swift" "$playback/AutoMix/AutoMixAnalyzer.swift" Source/Koda/Player/NowPlayingView.swift Source/Koda/App/RootView.swift Source/Koda/Images/ArtworkView.swift
-  find Source/Luma -name '*.swift' -print0 | xargs -0 "${ios_compiler[@]}" -frontend -parse -target arm64-apple-ios26.0
-  "${ios_compiler[@]}" -frontend -parse -target arm64-apple-ios26.0 Source/Koda/Player/KaraokeLyrics.swift Source/Koda/App/AppModel.swift Source/Koda/Screens/Profile*.swift Source/Koda/Screens/SettingsView.swift Source/Koda/Onboarding/OnboardingView.swift
+  "${ios_compiler[@]}" -target arm64-apple-ios26.0 iOS/*.swift "$playback/Player.swift" "$playback/AutoMix/AutoMixAnalyzer.swift" Source/Koda/Player/NowPlayingView.swift Source/Koda/App/RootView.swift Source/Koda/Images/ArtworkView.swift
+  find Source/Luma -name '*.swift' -print0 | xargs -0 "${ios_compiler[@]}" -target arm64-apple-ios26.0
+  "${ios_compiler[@]}" -target arm64-apple-ios26.0 Source/Koda/Player/KaraokeLyrics.swift Source/Koda/App/AppModel.swift Source/Koda/Screens/Profile*.swift Source/Koda/Screens/SettingsView.swift Source/Koda/Onboarding/OnboardingView.swift
   exit 0
 fi
 
