@@ -112,24 +112,4 @@ struct MixerPlainPlayer: View {
             .sensoryFeedback(.impact(weight: .light, intensity: look.rage ? 0.59 : 0.31), trigger: pulse)
     }
 }
-
-struct MixerCoverLook: ViewModifier {
-    let expanded: Bool
-    private var look = MixerLook()
-    private var playback = MixerPlayback()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scene
-    @State private var start = Date()
-    init(expanded: Bool) { self.expanded = expanded }
-
-    func body(content: Content) -> some View {
-        if expanded {
-            MixerLiveCover()
-                .clipShape(RoundedRectangle(cornerRadius:18))
-        } else { content }
-    }
-}
 #endif
-
-
-

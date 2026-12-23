@@ -1,41 +1,34 @@
-name: Touch Studio IPA
+name: Mixer iPhone
 on:
   push:
-    branches: [studio-core-part1]
-    paths-ignore: ["Tests/**", ".github/workflows/core.yml", "README.md"]
+    branches: [ios-mixer-chat]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: mixer-ios-chat-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  build:
-    if: "!contains(github.event.head_commit.message, '[check only]')"
+  iphone:
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check Intel macOS 26
+      - name: Check Intel macOS and Xcode
         run: |
           sw_vers
           test "$(uname -m)" = x86_64
           test "$(sw_vers -productVersion | cut -d. -f1)" = 26
           xcodebuild -version
-      - uses: actions/cache/restore@v4
-        id: engine
-        with:
-          path: libMixer.a
-          key: studio-ace-v2-${{ hashFiles('CMakeLists.txt', 'Generate.cpp', 'MorphCurve.hpp') }}
-      - run: bash build.sh engine
-      - uses: actions/cache/save@v4
-        if: steps.engine.outputs.cache-hit != 'true'
-        with:
-          path: libMixer.a
-          key: ${{ steps.engine.outputs.cache-primary-key }}
-      - name: Build native SwiftUI and ARM64 IPA
+      - name: Verify assistant commands and player integration
+        run: bash build.sh --test
+      - name: Compile arm64 and package Mixer
         run: bash build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Mixer-Studio
+          name: Mixer-iPhone
           path: Mixer-iKoda.ipa
           if-no-files-found: error
+          compression-level: 0

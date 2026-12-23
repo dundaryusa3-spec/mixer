@@ -1,34 +1,41 @@
+"""Apply Mixer UI, playback and chat to the pinned iOS target."""
 from pathlib import Path
+import plistlib
 import shutil
 root=Path('Source')
 def edit(name,old,new,count=1):
     f=root/name
     s=f.read_text()
     if old not in s and new and new in s:return
-    assert s.count(old)==count, (name,old[:45],s.count(old))
+    if s.count(old)!=count:
+        raise ValueError(f"{name}: expected {count} occurrence(s) of {old[:60]!r}, found {s.count(old)}")
     f.write_text(s.replace(old,new))
 def cut(name,start,end):
     s=(root/name).read_text()
     if start in s:
         a=s.index(start)
         edit(name,s[a:s.index(end,a)],'')
-p='Koda.xcodeproj/project.pbxproj'
-if 'libMixer.a' not in (root/p).read_text() and 'libStudio.a' not in (root/p).read_text():
-    edit(p,'PRODUCT_BUNDLE_IDENTIFIER = ivors.Koda;\n\t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";','''PRODUCT_BUNDLE_IDENTIFIER = io.sosy.acestep;
-                SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/../Mixer.h";
-                OTHER_LDFLAGS = ("$(inherited)", "$(SRCROOT)/../libMixer.a", "-lc++", "-framework", "Metal", "-framework", "MetalKit", "-framework", "Accelerate", "-framework", "Foundation", "-framework", "AudioToolbox");
-                PRODUCT_NAME = "$(TARGET_NAME)";''',2)
-    s=(root/p).read_text().replace('PRODUCT_BUNDLE_IDENTIFIER = ivors.Koda.', 'PRODUCT_BUNDLE_IDENTIFIER = io.sosy.acestep.').replace('INFOPLIST_KEY_CFBundleDisplayName = Koda;', 'INFOPLIST_KEY_CFBundleDisplayName = Mixer;').replace('MARKETING_VERSION = 0.4;', 'MARKETING_VERSION = 1.3;').replace('DEVELOPMENT_TEAM = 8VC8P8Y34N;', 'DEVELOPMENT_TEAM = "";')
-    (root/p).write_text(s)
+p = 'Koda.xcodeproj/project.pbxproj'
+project = (root/p).read_text()
+if 'SWIFT_OBJC_BRIDGING_HEADER' in project:
+    raise SystemExit("Use a clean copy of the pinned iKoda source in Source/. The previous project has a native bridging header.")
+if 'PRODUCT_BUNDLE_IDENTIFIER = io.sosy.acestep;' not in project:
+    # Keep the installed app's identity and shared storage.
+    edit(p, 'PRODUCT_BUNDLE_IDENTIFIER = ivors.Koda;\n\t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";',
+         'PRODUCT_BUNDLE_IDENTIFIER = io.sosy.acestep;\n\t\t\t\tPRODUCT_NAME = "$(TARGET_NAME)";', 2)
+    s=(root/p).read_text().replace('PRODUCT_BUNDLE_IDENTIFIER = ivors.Koda.', 'PRODUCT_BUNDLE_IDENTIFIER = io.sosy.acestep.')
+    s=s.replace('INFOPLIST_KEY_CFBundleDisplayName = Koda;', 'INFOPLIST_KEY_CFBundleDisplayName = Mixer;')
+    s=s.replace('MARKETING_VERSION = 0.4;', 'MARKETING_VERSION = 1.4;').replace('CURRENT_PROJECT_VERSION = 4;', 'CURRENT_PROJECT_VERSION = 5;')
+    (root/p).write_text(s.replace('DEVELOPMENT_TEAM = 8VC8P8Y34N;', 'DEVELOPMENT_TEAM = "";'))
     for n in ['Shared/WidgetShare.swift','Koda-iOS.entitlements']:
-        f=root/n;f.write_text(f.read_text().replace('group.ivors.Koda','group.io.sosy.acestep'))
-    edit('Koda-Info.plist','<key>CFBundleURLTypes</key>','<key>UIFileSharingEnabled</key><true/>\n    <key>LSSupportsOpeningDocumentsInPlace</key><true/>\n    <key>CFBundleURLTypes</key>')
+        f=root/n
+        f.write_text(f.read_text().replace('group.ivors.Koda','group.io.sosy.acestep'))
     edit('Koda/Screens/HomeView.swift','''            if app.settings.videoModeEnabled {
                 ToolbarItem(placement: .topBarLeading) { ModeToggle() }
-            }''','''            ToolbarItem(placement: .topBarLeading) { MixerButton() }''')
+            }''','''            ToolbarItem(placement: .topBarLeading) { RageMaxButton(section: "Home") }''')
     edit('Koda/Screens/LibraryView.swift','''        .toolbar {
             ToolbarItem(placement: .topBarTrailing) {''','''        .toolbar {
-            ToolbarItem(placement: .topBarLeading) { MixerButton(library: true) }
+            ToolbarItem(placement: .topBarLeading) { RageMaxButton(section: "Library") }
             ToolbarItem(placement: .topBarTrailing) {''')
     cut('Koda/Onboarding/OnboardingView.swift','                // Off unless chosen:','            }\n            .padding(.horizontal, 32)')
     cut('Koda/Screens/SettingsView.swift','                Section {\n                    Toggle(isOn: $settings.videoModeEnabled)','                Section {\n                    NavigationLink {\n                        LyricsSettingsView()')
@@ -46,7 +53,6 @@ if 'libMixer.a' not in (root/p).read_text() and 'libStudio.a' not in (root/p).re
                                   duration: song.duration, loudnessDb: nil, expiresAt: nil)
         }
         if let file = audioStore?.completeStream(song.id) { return file }''')
-shutil.copyfile('MixerStudio.swift',root/'Koda/Screens/MixerStudio.swift')
 lyrics='KodaCore/Sources/KodaCore/Lyrics/LyricsClient.swift'
 if 'mixer-' not in (root/lyrics).read_text():
     edit(lyrics,'        guard !sources.isEmpty else { return nil }','''        if song.id.hasPrefix("mixer-") {
@@ -72,15 +78,27 @@ if 'mixer-art' not in (root/image).read_text():
         line=next(l for l in s.splitlines() if l.strip().startswith(fragment))
         s=s.replace(line,'            if !song.id.hasPrefix("mixer-") { '+line.strip()+' }',1)
     s=s.replace('            ShareLink(item: URL(string: "https://music.youtube.com/watch?v=', '''            if song.id.hasPrefix("mixer-") {
-                ShareLink(item:URL.documentsDirectory.appending(path:"Music").appending(path:String(song.id.dropFirst(6))))
+                let file = String(song.id.dropFirst(6)) as NSString
+                if UUID(uuidString: file.deletingPathExtension) != nil, ["mp3", "wav"].contains(file.pathExtension) {
+                    ShareLink(item: URL.documentsDirectory.appending(path: "Music").appending(path: file as String))
+                }
             } else {
             ShareLink(item: URL(string: "https://music.youtube.com/watch?v=''').replace('Label("Share", systemImage: "square.and.arrow.up")','Label("Share", systemImage: "square.and.arrow.up")\n            }',1)
     f.write_text(s)
-for f in Path('iOS').glob('*.swift'):
-    shutil.copyfile(f,root/'Koda/Screens'/f.name)
-info=root/'Koda-Info.plist'
-if 'CADisableMinimumFrameDurationOnPhone' not in info.read_text():
-    info.write_text(info.read_text().replace('<dict>','<dict>\n    <key>CADisableMinimumFrameDurationOnPhone</key><true/>',1).replace('Koda listens only while you search by voice.','Mixer uses the microphone for voice search and recording melody or rhythm guides.'))
+for f in sorted(Path('iOS').glob('*.swift')):
+    target = root/'Koda/Screens'/f.name
+    if not target.is_file() or target.read_bytes() != f.read_bytes():
+        shutil.copyfile(f, target)
+info = root/'Koda-Info.plist'
+settings = plistlib.loads(info.read_bytes())
+settings.update(UIFileSharingEnabled=True, LSSupportsOpeningDocumentsInPlace=True,
+                CADisableMinimumFrameDurationOnPhone=True,
+                NSLocalNetworkUsageDescription="Mixer connects to the local chat server you choose to answer your questions.",
+                NSAppTransportSecurity={"NSAllowsLocalNetworking": True})
+for key in settings:
+    if key.endswith('UsageDescription') and isinstance(settings[key], str):
+        settings[key] = settings[key].replace('Koda ', 'Mixer ')
+info.write_bytes(plistlib.dumps(settings, sort_keys=False))
 
 # Keep the iOS playback theme outside the shared macOS layouts.
 phone='Koda/App/RootView.swift'
@@ -88,6 +106,19 @@ now='Koda/Player/NowPlayingView.swift'
 if 'MixerRootLook(' not in (root/phone).read_text():
     edit(phone, '        phone\n        #else',
          '        phone.modifier(MixerRootLook(suspended: showsNowPlaying))\n        #else')
+if '.mixerResetTabPaths' not in (root/phone).read_text():
+    edit(phone, 'import KodaCore', 'import Combine\nimport Foundation\nimport KodaCore')
+    edit(phone, '        .tabBarMinimizeBehavior(.onScrollDown)', '''        .onReceive(NotificationCenter.default.publisher(for: .mixerResetTabPaths)) { note in
+            guard let tab = note.object as? AppTab else { return }
+            switch tab {
+            case .home: homePath = []
+            case .radio: radioPath = []
+            case .library: libraryPath = []
+            case .search: searchPath = []
+            default: break
+            }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)''')
 if 'MixerPlainPlayer()' not in (root/now).read_text():
     source=(root/now).read_text()
     start=source.index('            MeshBackground(')
@@ -109,14 +140,11 @@ if 'MixerPlainPlayer()' not in (root/now).read_text():
         f=root/file
         f.write_text(f.read_text().replace('.white.opacity(', 'Color.primary.opacity(')
                      .replace('liked ? Color.pink : .white','liked ? Color.pink : Color.primary')
-                     .replace('view.tintColor = .white','view.tintColor = .label')
-                     .replace('.shadow(color: .black.opacity(big ? (isLoadingSong ? 0.2 : 0.35) : 0.25), radius: big ? 30 : 8, y: big ? 18 : 4)', '.shadow(color: .clear, radius: 0)'))
-if 'MixerCoverLook(' not in (root/now).read_text():
-    cover='            .matchedGeometryEffect(id: "artwork", in: artworkSpace, isSource: false)'
-    edit(now,cover,'''            #if os(iOS)
-            .modifier(MixerCoverLook(expanded: big && !showsMotionArt))
-            #endif
-'''+cover)
+                     .replace('view.tintColor = .white','view.tintColor = .label'))
+# Keep iKoda's native artwork and crossfade. Do not load looping covers on iPhone.
+if 'animated: nil, isPlaying: false' not in (root/now).read_text():
+    edit(now, 'animated: big && !showsMotionArt ? player.current : nil, isPlaying: player.wantsToPlay)',
+         'animated: nil, isPlaying: false)')
 
 # Only the full-screen player should change the active heart to white in dark mode.
 if 'var neutralHeart:' not in (root/now).read_text():
@@ -163,73 +191,6 @@ if 'var spectrum = SIMD3' not in (root/dsp).read_text():
 if 'private var showsMotionArt: Bool { false }' not in (root/now).read_text():
     edit(now,'private var showsMotionArt: Bool { hasTallArt && (isWide || panel == .artwork) }','private var showsMotionArt: Bool { false }')
 
-# Original Metal visualizer playback input.
-if 'public var mixerVisualPCM' not in (root/player).read_text():
-    edit(player,'    public var mixerSpectrum: SIMD3<Float> {','''    public var mixerVisualPCM: [Float] {
-        guard wantsToPlay, !isBuffering, let item = avPlayer.currentItem,
-              let channel = TransitionDSP.of(item) else { return [] }
-        return channel.visualSnapshot()
-    }
-    public var mixerSpectrum: SIMD3<Float> {''')
-if 'func visualSnapshot()' not in (root/dsp).read_text():
-    edit(dsp,'import AudioToolbox','import AudioToolbox\nimport Accelerate\nimport Dispatch')
-    edit(dsp,'    private var visualLow: Float = 0','''    private let visualBuffer = OSAllocatedUnfairLock(initialState: [Float](repeating:0,count:2048))
-    private let visualFFT = vDSP_create_fftsetup(11, FFTRadix(kFFTRadix2))
-    deinit { if let visualFFT { vDSP_destroy_fftsetup(visualFFT) } }
-    private let visualMailbox = OSAllocatedUnfairLock(initialState: (running: false, result: [Float]()))
-    private let visualQueue = DispatchQueue(label: "com.mixer.player.fft", qos: .userInitiated)
-    func visualSnapshot() -> [Float] {
-        let state = visualMailbox.withLock { box -> (Bool, [Float]) in
-            let launch = !box.running
-            if launch { box.running = true }
-            return (launch,box.result)
-        }
-        if state.0 {
-            visualQueue.async { [weak self] in
-                guard let self else { return }
-                let fresh = self.computeVisualSnapshot()
-                self.visualMailbox.withLock { box in
-                    box.result = fresh
-                    box.running = false
-                }
-            }
-        }
-        return state.1
-    }
-    private func computeVisualSnapshot() -> [Float] {
-        let pcm = visualBuffer.withLock { $0.map { $0 } }
-        guard let fft = visualFFT else { return [] }
-        var window = [Float](repeating:0,count:2048)
-        vDSP_hann_window(&window,2048,Int32(vDSP_HANN_NORM))
-        var real = [Float](repeating:0,count:1024)
-        var imag = real
-        for j in 0..<1024 {
-            real[j] = pcm[2*j]*window[2*j]
-            imag[j] = pcm[2*j+1]*window[2*j+1]
-        }
-        var result = [Float](repeating:0,count:3073)
-        real.withUnsafeMutableBufferPointer { r in
-            imag.withUnsafeMutableBufferPointer { q in
-                var split = DSPSplitComplex(realp:r.baseAddress!,imagp:q.baseAddress!)
-                vDSP_fft_zrip(fft,&split,1,11,FFTDirection(FFT_FORWARD))
-                result[0] = abs(r[0])/2048
-                result[1024] = abs(q[0])/2048
-                for j in 1..<1024 { result[j] = hypot(r[j],q[j])/2048 }
-            }
-        }
-        for j in 0..<2048 { result[1025+j] = pcm[j] }
-        return result
-    }
-    private var visualLow: Float = 0''')
-    edit(dsp,'            for j in 0..<n {','''            _ = visualBuffer.withLockIfAvailableUnchecked { ring in
-                let k = min(n,2048)
-                if k > 0 {
-                    for j in 0..<(2048-k) { ring[j] = ring[j+k] }
-                    for j in 0..<k { ring[2048-k+j] = data[(n-k+j)*stride] }
-                }
-            }
-            for j in 0..<n {''')
-
 # Persist the player Morph EQ independently of the selected preset.
 if 'func setMixerMorphEQ' not in (root/player).read_text():
     edit(player,'    public var mixerSpectrum: SIMD3<Float> {','''    public func setMixerMorphEQ(x: Double, y: Double, z: Double, width: Double) {
@@ -254,19 +215,12 @@ if 'mixer.rage.max' not in (root/player).read_text():
     (root/player).write_text(s)
 
 
-# Rage MAX entry points are additive; existing Home/Library/Radio backgrounds stay plain.
-for screen, anchor, section in [
-    ('HomeView.swift', 'ToolbarItem(placement: .topBarLeading) { MixerButton() }', 'Assistant'),
-    ('LibraryView.swift', 'ToolbarItem(placement: .topBarLeading) { MixerButton(library: true) }', 'Library'),
-    ('RadioView.swift', 'ProfileToolbarButton { app.isProfilePresented = true }', 'Radio'),
-    ('SearchView.swift', 'Button("Search by Voice", systemImage: "mic") {', 'Search'),
-]:
-    name='Koda/Screens/'+screen
+for section, indent in [('Radio',16), ('Search',12)]:
+    name = f'Koda/Screens/{section}View.swift'
     if 'RageMaxButton(section:' not in (root/name).read_text():
-        if section in ['Radio','Search']:
-            edit(name,anchor,'RageMaxButton(section: "'+section+'")\n                '+anchor)
-        else:
-            edit(name,anchor,anchor+'\n            ToolbarItem(placement: .topBarTrailing) { RageMaxButton(section: "'+section+'") }')
+        anchor = ' '*indent+'ToolbarItem(placement: .topBarTrailing) {'
+        button = ' '*indent+'ToolbarItem(placement: .topBarLeading) { RageMaxButton(section: "'+section+'") }'
+        edit(name, anchor, button+'\n'+anchor)
 
 # Third-octave filters use actual 31 individual biquad bands, keeping legacy presets intact.
 eq='KodaCore/Sources/KodaCore/Playback/Equalizer.swift'
@@ -372,12 +326,6 @@ if 'func updateMixerAdaptive' not in (root/player).read_text():
         updateMixerAdaptive()''')
 
 
-# Keep downloaded artwork on disk. Release only decoded thumbnails before synthesis.
-if 'func releaseDecodedArtForRender()' not in (root/image).read_text():
-    edit(image,'    func clear() {','''    func releaseDecodedArtForRender() { memory.removeAllObjects() }
-
-    func clear() {''')
-
 # Keep Radio and Search plain. Apply mist only to the Home and Library roots.
 for screen in ['HomeView().id(model.roster.activeID)', 'RadioView()', 'LibraryView()', 'SearchView()']:
     anchor='                        '+screen+'.routeDestinations()'
@@ -415,7 +363,8 @@ block=source[start:end]
 if 'MixerFrost()' not in block:
     row='                    .allowsHitTesting(!selecting)'
     style='        .listStyle(.plain)\n        #if os(iOS)'
-    assert block.count(row)==block.count(style)==1
+    if block.count(row)!=1 or block.count(style)!=1:
+        raise ValueError("Missing Liked Songs appearance anchors")
     updated=block.replace(row,row+'''
                     .listRowBackground(source == .liked ? Color.clear : nil)''')
     updated=updated.replace(style,style+'''
@@ -424,3 +373,4 @@ if 'MixerFrost()' not in block:
             if source == .liked { MixerFrost().ignoresSafeArea() }
         }''')
     edit(browse,block,updated)
+
