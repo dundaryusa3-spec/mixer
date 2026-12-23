@@ -10,6 +10,7 @@ nonisolated enum MixerIntent: Equatable, Sendable {
     case pause, resume, next, previous, liked, radio, like, queue, nextMix, save
     case shuffle(Bool), skip(Int), stats, transition, bass(Int), resetEQ
     case autoMorph(Bool), adaptiveBass(Bool), mastering(Bool), mode(String), theme(String)
+    case bestPartLoop(Bool), loopFromHere
     case current, help
 
     private static func fold(_ value: String) -> String {
@@ -94,7 +95,7 @@ nonisolated enum MixerIntent: Equatable, Sendable {
         let command = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
         guard !command.contains(":"), !command.contains("/"), !command.contains("\\"),
               command.range(of: #"[A-Za-z0-9-]\.[A-Za-z0-9]"#, options: .regularExpression) == nil,
-              command.range(of: #"(?i)\b(?:and|ve|then|sonra)\s+(?:play|pause|resume|next|previous|find|open|show|stop|like|save|shuffle|durdur|ara|ac|aç|çal|cal|bul|kaydet|dur)\b"#, options: .regularExpression) == nil,
+              command.range(of: #"(?i)\b(?:and|ve|then|sonra)\s+(?:play|pause|resume|next|previous|find|open|show|stop|like|save|shuffle|durdur|ara|ac|aç|çal|cal|bul|kaydet|dur|loop|best part loop|buradan tekrarla|döngüyü|donguyu)\b"#, options: .regularExpression) == nil,
               let action = parse(command) else { return nil }
         if case .website = action { return nil }
         return command
@@ -128,7 +129,8 @@ nonisolated enum MixerIntent: Equatable, Sendable {
                      "calar":"cal", "calabilir":"cal", "calsana":"cal", "calin":"cal", "oynatir":"oynat",
                      "bulur":"bul", "bulabilir":"bul", "bulsana":"bul", "arar":"ara", "onerir":"oner",
                      "onersene":"oner", "gosterir":"goster", "gecer":"gec", "artirir":"artir",
-                     "arttirir":"arttir", "azaltir":"azalt", "durdurur":"durdur", "kapatir":"kapat"]
+                     "arttirir":"arttir", "azaltir":"azalt", "durdurur":"durdur", "kapatir":"kapat",
+                     "tekrarlar":"tekrarla", "baslatir":"baslat", "alir":"al"]
         if let tail = words.last, let command = verbs[fold(tail)],
            polite || ["acsana","acin","aciver","calsana","calin","bulsana","onersene"].contains(fold(tail)) {
             words[words.count - 1] = command
@@ -175,6 +177,16 @@ nonisolated enum MixerIntent: Equatable, Sendable {
         case "save mix", "save playlist", "save this mix", "listeyi kaydet", "playlist kaydet", "calma listesini kaydet", "miksi kaydet": return .save
         case "stats", "listening stats", "istatistikler", "dinleme surem": return .stats
         case "next transition", "jump to transition", "gecise atla", "sonraki gecise atla": return .transition
+        case "best part loop", "start best part loop", "loop the best part", "loop best part",
+             "best part loop baslat", "en iyi kismi tekrarla", "en guzel kismi tekrarla",
+             "sarkinin en iyi kismini tekrarla", "en iyi kismi donguye al", "best part loopu baslat":
+            return .bestPartLoop(true)
+        case "stop best part loop", "cancel best part loop", "stop loop", "stop looping", "stop the loop",
+             "best part loop durdur", "best part loopu durdur", "donguyu kapat", "donguyu durdur", "donguyu iptal et", "loopu kapat":
+            return .bestPartLoop(false)
+        case "loop from here", "start loop here", "loop this part", "buradan tekrarla",
+             "buradan donguye al", "bu kismi tekrarla", "bu kismi donguye al":
+            return .loopFromHere
         case "shuffle", "karistir", "karisik cal": return .shuffle(true)
         case "karistirmayi kapat", "karisik calmaya son ver": return .shuffle(false)
         case "reset eq", "reset equalizer", "eq sifirla", "ekolayzeri sifirla", "ekolayzer sifirla", "equalizer sifirla": return .resetEQ
@@ -197,6 +209,7 @@ nonisolated enum MixerIntent: Equatable, Sendable {
             case "auto morph", "otomatik morph", "otomatik morphu": return .autoMorph(flag)
             case "adaptive bass", "adaptif bas", "adaptif bass", "adaptif basi": return .adaptiveBass(flag)
             case "mastering", "masteringi": return .mastering(flag)
+            case "best part loop", "best part loopu", "en iyi kisim dongusunu": return .bestPartLoop(flag)
             default: break
             }
         }

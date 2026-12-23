@@ -344,9 +344,34 @@ struct MixerAIChat: View {
                 status += reply(" The manual EQ overrides adaptation. Switch to Auto EQ in the equalizer."," Manuel EQ öncelikli. Ekolayzerden Auto EQ’yu seç.")
             }
             append(status)
+        case .bestPartLoop(false):
+            player.stopBestPartLoop()
+            append(reply("Best Part Loop is off.", "Best Part Loop kapalı."))
+        case .bestPartLoop(true), .loopFromHere:
+            guard player.current != nil else {
+                append(reply("Choose a song first.", "Önce bir şarkı seç."))
+                return
+            }
+            let automatic = intent == .bestPartLoop(true)
+            if automatic && player.findingBestPart {
+                append(reply("I'm still finding the best part.", "En iyi kısmı hâlâ arıyorum."))
+                return
+            }
+            let accepted = automatic ? player.startBestPartLoop() : player.loopFromHere()
+            guard accepted else {
+                append(reply("Loop unavailable. Check that the track has loaded and the end-of-song sleep timer is off.",
+                             "Döngü kullanılamıyor. Şarkının yüklendiğini ve şarkı sonunda durma ayarının kapalı olduğunu kontrol et."))
+                return
+            }
+            if automatic {
+                append(reply("Looking for the best part. Check Now Playing for the result.",
+                             "En iyi kısmı arıyorum. Sonucu oynatıcıda görebilirsin."))
+            } else {
+                append(reply("Loop set at the current position.", "Bulunduğun kısma döngü ayarlandı."))
+            }
         case .help:
-            append(reply("Ask a general question, or try “open lyrics”, “play my liked songs”, “find jazz”, “open YouTube”, or “dark mode”.",
-                         "Her konuda soru sorabilirsin. “Sözleri aç”, “Beğendiklerimi çal”, “Caz bul”, “YouTube aç” veya “Koyu tema” komutlarını da deneyebilirsin."))
+            append(reply("Ask a general question or try “open lyrics”, “play my liked songs”, “find jazz”, “open YouTube” or “dark mode”. For loops, try “loop the best part”, “loop from here” or “stop loop”.",
+                         "Her konuda soru sorabilirsin. “Sözleri aç”, “Beğendiklerimi çal”, “Caz bul”, “YouTube aç” veya “Koyu tema” diyebilirsin. Döngü için “En iyi kısmı tekrarla”, “Buradan tekrarla” veya “Döngüyü kapat” yaz."))
         case .current, .like, .pause, .resume, .previous, .next, .skip, .transition:
             guard let song = player.current else { append(reply("No song is loaded.","Şu anda seçili bir şarkı yok.")); return }
             switch intent {
@@ -375,7 +400,7 @@ struct MixerAIChat: View {
         let instructions = """
         You are Mixer, a general-purpose conversational assistant on iPhone. Answer ordinary questions on any topic, including learning, writing, translation, code, and music. Follow the user's language and explicit language requests. Default to \(language). \(detail)
         You have no live web access. Do not invent current facts, device state, or completed actions. You can suggest an in-app action only when asked to perform it. You cannot create or alter audio files.
-        For an action request only, return one line MIXER|command. The user must tap to confirm. Supported commands are open home, open library, open liked songs, open radio, open player, open lyrics, open queue, open downloads, open search, open equalizer, open settings, open profile, find QUERY, play QUERY, play 2, play my liked songs, start my radio, pause, resume, next, previous, like this song, increase bass, decrease bass, reset eq, shuffle on, shuffle off, add to queue, stats, light mode, dark mode, pro, rage, rage max. Never put a URL in a command. For questions and explanations use plain text.
+        For an action request only, return one line MIXER|command. The user must tap to confirm. Supported commands are open home, open library, open liked songs, open radio, open player, open lyrics, open queue, open downloads, open search, open equalizer, open settings, open profile, find QUERY, play QUERY, play 2, play my liked songs, start my radio, pause, resume, next, previous, loop the best part, loop from here, stop loop, like this song, increase bass, decrease bass, reset eq, shuffle on, shuffle off, add to queue, stats, light mode, dark mode, pro, rage, rage max. Never put a URL in a command. For questions and explanations use plain text.
         """
         let limit = depth == 0 ? 4 : depth == 2 ? 16 : 10
         let past = lines.dropLast().suffix(limit).map { ($0.user ? "User: " : "Mixer: ") + $0.text }.joined(separator:"\n")

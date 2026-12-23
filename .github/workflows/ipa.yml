@@ -3,36 +3,25 @@ on:
   push:
     branches: [ios-mixer-chat]
   workflow_dispatch:
-    inputs:
-      host:
-        description: Xcode 26 build host
-        type: choice
-        options: [macos-26-intel, macos-26, macos-15]
-        default: macos-26-intel
 permissions:
   contents: read
 concurrency:
-  group: mixer-ios-chat-${{ github.ref }}-${{ inputs.host || (contains(github.event.head_commit.message, '[compat-check]') && 'macos-15') || (contains(github.event.head_commit.message, '[arm-check]') && 'macos-26' || 'macos-26-intel') }}
+  group: mixer-ios-intel-26-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   iphone:
-    runs-on: ${{ inputs.host || (contains(github.event.head_commit.message, '[compat-check]') && 'macos-15') || (contains(github.event.head_commit.message, '[arm-check]') && 'macos-26' || 'macos-26-intel') }}
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Check macOS and Xcode
+      - name: Require Intel macOS 26
         run: |
           sw_vers
           uname -m
-          major=$(sw_vers -productVersion | cut -d. -f1)
-          if [[ "$major" == 15 ]]; then
-            export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
-            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          else
-            test "$major" = 26
-          fi
+          test "$(uname -m)" = x86_64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
       - name: Verify assistant commands and player integration
@@ -53,7 +42,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Verify commands, 31-band EQ and artwork integration
+      - name: Test Best Part selection, chat, EQ and player integration
         run: bash build.sh --test
       - name: Package fully integrated Xcode source
         uses: actions/upload-artifact@v7.0.2
@@ -64,6 +53,7 @@ jobs:
             Source/
             Tests/
             iOS/
+            Loop/
             integrate.py
             build.sh
             LICENSE

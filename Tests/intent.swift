@@ -26,6 +26,13 @@ struct MixerIntentTests {
             ("Save mix", .save), ("Shuffle on", .shuffle(true)), ("Karıştırmayı kapat", .shuffle(false)),
             ("20 saniye geri", .skip(-20)), ("forward 3 seconds", .skip(3)),
             ("İstatistikler", .stats), ("Geçişe atla", .transition),
+            ("Best Part Loop", .bestPartLoop(true)), ("Enable Best Part Loop", .bestPartLoop(true)),
+            ("Could you loop the best part?", .bestPartLoop(true)), ("En iyi kısmı tekrarla", .bestPartLoop(true)),
+            ("Best Part Loop’u açar mısın?", .bestPartLoop(true)), ("En iyi kısmı döngüye al", .bestPartLoop(true)),
+            ("Stop loop", .bestPartLoop(false)), ("Best Part Loop off", .bestPartLoop(false)),
+            ("Döngüyü kapat", .bestPartLoop(false)), ("Best Part Loop'u durdur", .bestPartLoop(false)),
+            ("Loop from here", .loopFromHere), ("Buradan tekrarlar mısın?", .loopFromHere),
+            ("Bu kısmı döngüye al", .loopFromHere), ("Play Best Part", .play("Best Part")),
             ("BASI ARTIR", .bass(3)), ("Bass'ı azalt", .bass(-3)), ("Reset EQ", .resetEQ),
             ("Auto Morph off", .autoMorph(false)), ("Adaptif bası aç", .adaptiveBass(true)),
             ("Enable mastering", .mastering(true)), ("Pro moduna geç", .mode("Pro")),
@@ -54,6 +61,7 @@ struct MixerIntentTests {
         }
         let invalid = [
             "", "Pause?", "How do I open settings?", "Bası nasıl artırabilirim?", "Explain shuffle on",
+            "How does Best Part Loop work?", "Döngüyü kapatma", "Do not loop from here", "Loop the best part?",
             "I want to know how to play jazz", "Do not pause", "Neden durdun", "What is bass?",
             "Şarkı üret", "generate song: pop", "remix radar", "open studio", "write lyrics: mood",
             "forward 0", "forward 3601", "back -5", "play 0", "play 61", "play -1",
@@ -67,7 +75,11 @@ struct MixerIntentTests {
         for text in invalid { precondition(MixerIntent.parse(text) == nil, "Unexpected intent for \(text)") }
         precondition(MixerIntent.suggestion("MIXER|play Jazz") == "play Jazz")
         precondition(MixerIntent.suggestion(" MIXER|open library ") == "open library")
+        for loop in ["loop the best part", "loop from here", "stop loop"] {
+            precondition(MixerIntent.suggestion("MIXER|" + loop) == loop)
+        }
         for bad in ["MIXER|", "play Jazz", "MIXER|play A\nMIXER|pause", "MIXER|play A\rnext",
+                    "MIXER|play Best Part and loop from here", "MIXER|stop loop\nMIXER|pause",
                     "MIXER|find https://example.com", "MIXER|play example.com", "MIXER|open YouTube",
                     "MIXER|next|pause", "MIXER|play Jazz and pause", "MIXER|unknown", "MIXER|find X\u{2028}pause", "MIXER|play " + String(repeating: "x", count: 500)] {
             precondition(MixerIntent.suggestion(bad) == nil, "Unsafe suggestion accepted")

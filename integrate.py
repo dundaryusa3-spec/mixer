@@ -394,3 +394,73 @@ if 'MixerFrost()' not in block:
         }''')
     edit(browse,block,updated)
 
+# Loop detection belongs to KodaCore. Keep transport hooks in Player.swift for private state.
+analysis = 'KodaCore/Sources/KodaCore/Playback/AutoMix/AutoMixAnalyzer.swift'
+part = root/'KodaCore/Sources/KodaCore/Playback/BestPart.swift'
+part.write_bytes(Path('Loop/BestPart.swift').read_bytes())
+if 'func decode(_ url: URL, limit: TimeInterval?, from start:' not in (root/analysis).read_text():
+    edit(analysis, 'func decode(_ url: URL, limit: TimeInterval?)',
+         'func decode(_ url: URL, limit: TimeInterval?, from start: TimeInterval = 0)')
+    edit(analysis, 'reader.timeRange = CMTimeRange(start: .zero, duration:',
+         'reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 48_000), duration:')
+    edit(analysis, '        while let buffer = output.copyNextSampleBuffer() {',
+         '''        while let buffer = output.copyNextSampleBuffer() {
+            if Task.isCancelled { reader.cancelReading(); throw CancellationError() }''')
+
+if 'var bestPart: BestPart?' not in (root/player).read_text():
+    edit(player, '    public private(set) var current: Song?', '''    public private(set) var current: Song?
+    public private(set) var bestPart: BestPart?
+    public private(set) var findingBestPart = false
+    public private(set) var bestPartUnavailable = false
+    @ObservationIgnored private var loopTask: Task<Void, Never>?
+    @ObservationIgnored private var loopRequest: UUID?
+    @ObservationIgnored private var loopSeek: UUID?
+    @ObservationIgnored private var loopItem: ObjectIdentifier?
+    @ObservationIgnored private var loopOriginalEnd = CMTime.invalid''')
+    edit(player, '        didSet { avPlayer.actionAtItemEnd = stopsAtEndOfSong ? .pause : .advance }', '''        didSet {
+            if stopsAtEndOfSong { resetBestPart(rearm: true) }
+            avPlayer.actionAtItemEnd = stopsAtEndOfSong || bestPart != nil ? .pause : .advance
+        }''')
+    for method in ('public func stop()', 'private func loadCurrent(at position: TimeInterval, fadeIn: TimeInterval = 0)',
+                   'private func detach(_ player: AVQueuePlayer)', 'private func recover(_ id: UUID, at seconds: TimeInterval)'):
+        anchor = '    ' + method + ' {'
+        edit(player, anchor, anchor + '\n        resetBestPart(rearm: false)')
+    for method in ('public func next()', 'public func previous()'):
+        anchor = '    ' + method + ' {'
+        edit(player, anchor, anchor + '\n        stopBestPartLoop()')
+    edit(player, '    public func seek(to seconds: TimeInterval) {', '''    public func seek(to seconds: TimeInterval) {
+        guard seconds.isFinite else { return }
+        if let part = bestPart, seconds >= part.start, seconds < part.end {
+            seekBestPart(to: seconds)
+            return
+        }
+        stopBestPartLoop()''')
+    edit(player, '    private func currentItemChanged(_ item: ObjectIdentifier?) {', '''    private func currentItemChanged(_ item: ObjectIdentifier?) {
+        if let loopItem, avPlayer.currentItem.map(ObjectIdentifier.init) != loopItem {
+            resetBestPart(rearm: false)
+        }''')
+    edit(player, '    private func armCrossfade() {\n        disarmCrossfade()', '''    private func armCrossfade() {
+        disarmCrossfade()
+        guard bestPart == nil else { return }''')
+    for method in ('crossfade(from id: UUID)', 'startAutoMix(from id: UUID)', 'planAutoMix()'):
+        anchor = '    private func ' + method + ' {'
+        edit(player, anchor, anchor + '\n        guard bestPart == nil else { return }')
+    edit(player, '        if stopsAtEndOfSong {\n            // actionAtItemEnd', '''        if restartBestPart(item) { return }
+        if stopsAtEndOfSong {
+            // actionAtItemEnd''')
+
+for path, extension in ((player, 'PlayerLoop'), (analysis, 'LoopAnalysis')):
+    target = root/path
+    start = '// MARK: Mixer ' + extension
+    original = target.read_text().partition(start)[0].rstrip()
+    target.write_text(original + '\n\n' + start + '\n' + Path('Loop', extension + '.swift').read_text())
+
+if 'BestPartLoopControl()' not in (root/now).read_text():
+    edit(now, '            AirPlayButton()', '''            #if os(iOS)
+            BestPartLoopControl().frame(maxWidth: .infinity)
+            #endif
+            AirPlayButton()''')
+    edit(now,'                    SongMenuItems(song: song)', '''                    #if os(iOS)
+                    Menu("Best Part Loop", systemImage: "repeat") { BestPartLoopOptions() }
+                    #endif
+                    SongMenuItems(song: song)''')

@@ -22,6 +22,7 @@ def check():
         root = stage / "Source"
         shutil.copytree(source, root, ignore=shutil.ignore_patterns(".git", "DerivedData", ".build", "build"))
         shutil.copytree(repo / "iOS", stage / "iOS")
+        shutil.copytree(repo / "Loop", stage / "Loop")
         cmd = [sys.executable, str(repo / "integrate.py")]
         subprocess.run(cmd, cwd=stage, check=True)
         first = snapshot(root)
@@ -64,6 +65,20 @@ def check():
             assert player.count(token) == 1, token
         assert 'song.id.hasPrefix("mixer-")' in player
         assert "mixerVisualPCM" not in player
+        assert now_playing.count("BestPartLoopControl()") == 1
+        assert now_playing.count('Menu("Best Part Loop"') == 1
+        assert player.count("func startBestPartLoop()") == 1
+        assert player.count("guard bestPart == nil else { return }") >= 4
+        assert "item.forwardPlaybackEndTime = loopOriginalEnd" in player
+        assert "self.loopSeek == ticket" in player
+        assert "self.loopRequest == request" in player
+        finish = player[player.index("private func itemEnded("):]
+        assert finish.index("if restartBestPart(item)") < finish.index("queue.advance(")
+        playback = root / "KodaCore/Sources/KodaCore/Playback"
+        assert (playback / "BestPart.swift").read_bytes() == (stage / "Loop/BestPart.swift").read_bytes()
+        analyzer = (playback / "AutoMix/AutoMixAnalyzer.swift").read_text()
+        assert analyzer.count("func bestPart(for stream:") == 1
+        assert "from start: TimeInterval = 0" in analyzer
         dsp = (root / "KodaCore/Sources/KodaCore/Playback/AutoMix/TransitionDSP.swift").read_text()
         assert "visualSnapshot" not in dsp and "var spectrum = SIMD3" in dsp
         print("iKoda integration, chat buttons, navigation, player, EQ and repeated patch checks passed.")

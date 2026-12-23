@@ -35,10 +35,14 @@ if [[ "${1:-}" == --test ]]; then
   "$compiler" -swift-version 6 -parse-as-library iOS/MixerIntent.swift Tests/intent.swift -o "$work/intent"
   "$work/intent"
   playback=Source/KodaCore/Sources/KodaCore/Playback
+  awk '/^public nonisolated struct BeatGrid:/ {keep=1} /^    public var summary:/ {print "}"; exit} keep {print}' "$playback/AutoMix/TrackAnalysis.swift" > "$work/LoopAnalysis.swift"
+  cp Tests/bestpart.swift "$work/BestPartTests.swift"
+  "$compiler" -swift-version 6 -parse-as-library "$work/LoopAnalysis.swift" Loop/BestPart.swift "$work/BestPartTests.swift" -o "$work/loop"
+  "$work/loop"
   { echo 'import Foundation'; sed -n '/^nonisolated struct Biquad {/,$p' "$playback/AutoMix/TransitionDSP.swift"; } > "$work/Biquad.swift"
   "$compiler" -swift-version 6 -parse-as-library "$work/Biquad.swift" "$playback/Equalizer.swift" Tests/rage_eq.swift -o "$work/rage-eq"
   "$work/rage-eq"
-  "$compiler" -frontend -parse -target arm64-apple-ios26.0 iOS/*.swift Source/Koda/Player/NowPlayingView.swift Source/Koda/App/RootView.swift Source/Koda/Images/ArtworkView.swift
+  "$compiler" -frontend -parse -target arm64-apple-ios26.0 iOS/*.swift "$playback/Player.swift" "$playback/AutoMix/AutoMixAnalyzer.swift" Source/Koda/Player/NowPlayingView.swift Source/Koda/App/RootView.swift Source/Koda/Images/ArtworkView.swift
   exit 0
 fi
 
