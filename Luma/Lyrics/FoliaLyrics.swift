@@ -37,6 +37,25 @@ struct FoliaStyleMenu: View {
     }
 }
 
+private func waitingForVocals(_ lines: [LyricLine], at position: Double, duration: Double) -> Bool {
+    guard let i = Lyrics.index(of: position, in: lines) else { return true }
+    let line = lines[i]
+    let next = i + 1 < lines.count ? lines[i + 1].time : duration
+    let words = line.words + line.background
+    if words.isEmpty {
+        if line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        // Plain LRC uses the next start as a synthetic end. Estimate only in long gaps.
+        if let end = line.end, end > line.time, (next <= 0 || end < next) {
+            return position >= end && (next <= 0 || next - end >= 0.8)
+        }
+        let length = min(8.0, max(4.0, Double(line.text.count) * 0.14))
+        return next - line.time >= length + 4 && position >= line.time + length
+    }
+    if let first = words.map(\.start).min(), position < first { return true }
+    let end = words.map(\.end).max() ?? line.time
+    return position >= end && (next <= 0 || next - end >= 0.8)
+}
+
 struct FoliaLyrics: View {
     let lines: [LyricLine]
     let offset: TimeInterval
@@ -62,32 +81,39 @@ struct FoliaLyrics: View {
                                  daylight: scheme == .light,
                                  scale: Double(LyricsStyle(app.settings).fontSize / 30))
         TimelineView(.periodic(from: .now, by: 0.1)) { context in
-            let time = player.position(at: context.date) + SyncedLyrics.lead - offset
+            let playback = player.position(at: context.date)
+            let waiting = waitingForVocals(lines, at: playback - offset, duration: player.duration - offset)
+            let time = playback + SyncedLyrics.lead - offset
             let current = Lyrics.index(of: time, in: lines)
-            if FoliaAnimations.modes.contains(mode) && failed != mode {
-                FoliaScreen(config: config, time: time, index: current ?? -1,
-                            paused: !player.wantsToPlay || player.isBuffering,
-                            bands: player.mixerSpectrum,
-                            seek: { player.seek(to: max(0, $0 + offset)) },
-                            failure: { failed = mode })
-                    .overlay(alignment: .bottomTrailing) {
-                        if let current, lines.indices.contains(current) {
-                            Button { share(lines[current]) } label: {
-                                Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
-                            }.accessibilityLabel("Share lyrics")
+            Group {
+                if FoliaAnimations.modes.contains(mode) && failed != mode {
+                    FoliaScreen(config: config, time: time, index: current ?? -1,
+                                paused: !player.wantsToPlay || player.isBuffering,
+                                bands: player.mixerSpectrum,
+                                seek: { player.seek(to: max(0, $0 + offset)) },
+                                failure: { failed = mode })
+                        .overlay(alignment: .bottomTrailing) {
+                            if let current, lines.indices.contains(current) {
+                                Button { share(lines[current]) } label: {
+                                    Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+                                }.accessibilityLabel("Share lyrics")
+                            }
                         }
-                    }
-            } else {
-                AuroraLyrics(lines: lines, current: current,
-                             interlude: Interlude(lines: lines, current: current, time: time),
-                             offset: offset, extra: extra, share: share)
-                    .overlay(alignment: .bottom) {
-                        if failed == mode {
-                            Button("Animation unavailable · Retry") { failed = nil }
-                                .font(.caption).buttonStyle(.glass)
+                } else {
+                    AuroraLyrics(lines: lines, current: current,
+                                 interlude: Interlude(lines: lines, current: current, time: time),
+                                 offset: offset, extra: extra, share: share)
+                        .overlay(alignment: .bottom) {
+                            if failed == mode {
+                                Button("Animation unavailable · Retry") { failed = nil }
+                                    .font(.caption).buttonStyle(.glass)
+                            }
                         }
-                    }
+                }
             }
+            .opacity(waiting ? 0 : 1)
+            .allowsHitTesting(!waiting)
+            .accessibilityHidden(waiting)
         }
         .onChange(of: mode) { failed = nil }
         .task(id: coverURL) {

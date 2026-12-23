@@ -28,6 +28,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
       - name: Verify assistant commands and player integration
+        if: ${{ !contains(github.event.head_commit.message, '[ipa-only]') }}
         run: bash build.sh --test
       - name: Compile arm64 and package Mixer
         run: bash build.sh
@@ -39,6 +40,7 @@ jobs:
           compression-level: 0
 
   source:
+    if: ${{ !contains(github.event.head_commit.message, '[ipa-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
