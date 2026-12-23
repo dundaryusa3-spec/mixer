@@ -1,7 +1,7 @@
 """Assemble the Luma iPhone target with Mixer stores, widgets, playback and lyrics."""
 from pathlib import Path
 import shutil
-from Luma import Accounts, Navigation, Providers
+from Luma import Accounts, Navigation
 
 here = Path(__file__).parent
 target_id = "DBA4A7502F9BBFCB008BC5A9"
@@ -85,12 +85,8 @@ def player(root):
     var body: some View {
         Group {
             #if os(iOS)
-            if animation != "native" {
-                FoliaLyrics(lines: lines, offset: offset, mode: animation, extra: extra) { line in
-                    if let song = player.current { shareFrom = ShareStart(line: line.id, song: song) }
-                }
-            } else {
-                scrollingLyrics
+            FoliaLyrics(lines: lines, offset: offset, mode: FoliaAnimations.normalized(animation), extra: extra) { line in
+                if let song = player.current { shareFrom = ShareStart(line: line.id, song: song) }
             }
             #else
             scrollingLyrics
@@ -103,7 +99,6 @@ def player(root):
 def apply(root):
     Accounts.apply(root)
     Navigation.apply(root)
-    Providers.apply(root)
     player(root)
     for folder in ('App', 'Artwork', 'Controls', 'Native', 'Lyrics', 'Notices'):
         shutil.copytree(here / folder, root / 'Luma' / folder, dirs_exist_ok=True,

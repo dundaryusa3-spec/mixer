@@ -20,7 +20,6 @@ struct AuroraLyrics: View {
         GeometryReader { proxy in
             let geometry = Orbit(size: proxy.size)
             ZStack(alignment: .topLeading) {
-                AuroraStars()
                 AuroraDial(artwork: player.current?.artwork, step: motion ? (current ?? -1) : 0)
                     .frame(width: geometry.side, height: geometry.side)
                     .position(geometry.center)

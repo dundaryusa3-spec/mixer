@@ -45,7 +45,7 @@ def check():
         screens = root / "Koda/Screens"
         for name in ("Home", "Library", "Radio", "Search"):
             code = (screens / (name + "View.swift")).read_text()
-            assert code.count('RageMaxButton(section: "' + name + '")') == 1
+            assert code.count('MixerAIButton(section: "' + name + '")') == 1
         for path in (stage / "iOS").glob("*.swift"):
             assert (screens / path.name).read_bytes() == path.read_bytes()
         view = (root / "Koda/App/RootView.swift").read_text()
@@ -94,12 +94,16 @@ def check():
         assert 'music = YouTubeMusic()' in (root / "Koda/App/AppModel.swift").read_text()
         assert 'SignIn' not in (root / 'Luma/App/MainTabView.swift').read_text()
         screen = (root / "Luma/Lyrics/FoliaLyrics.swift").read_text()
-        for name in 'cadenza cappella claddagh classic diorama nebbia fume hanabi lumiere machi metaphor monet partita pendolo sonnet still tempera tilt tune'.split():
+        for name in 'diorama pendolo lumiere hanabi'.split():
             assert '"' + name + '"' in screen
         assert 'SyncedLyrics.lead - offset' in screen
+        assert 'Text("Scrolling · Native")' not in screen
+        assert 'PlayerBackdrop()' in (root / "Luma/Native/FullPlayerView.swift").read_text()
+        assert 'case youLyPlus, betterLyrics, lrclib' in (root / "KodaCore/Sources/KodaCore/Lyrics/LyricsClient.swift").read_text()
+        assert 'case .netease:' not in (root / "KodaCore/Sources/KodaCore/Lyrics/LyricsClient.swift").read_text()
         assert 'Lyrics.index(of: time, in: lines)' in screen
         assert 'FoliaLyrics(lines: lines' in (root / "Koda/Player/KaraokeLyrics.swift").read_text()
-        print("Luma player, 19 animations, route integration and local profile checks passed.")
+        print("Luma player, 4 animations, route integration and local profile checks passed.")
         print("iKoda integration, chat buttons, navigation, player, EQ and repeated patch checks passed.")
 
 

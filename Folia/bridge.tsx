@@ -10,8 +10,8 @@ import './src/index.css';
 import VisualizerRenderer from './src/components/visualizer/VisualizerRenderer';
 import { getVisualizerRegistryEntry } from './src/components/visualizer/registry';
 import { DEFAULT_PENDOLO_TUNING, type AudioBands, type Line, type Theme, type Word } from './src/types';
-import { DEFAULT_VISUALIZER_BACKGROUND_MODE, isBuiltinVisualizerMode } from './src/types/visualizerModes';
-import { backgroundTuningConfig, collectVisualizerTunings, getStoredVisualizerTunings } from './src/components/visualizer/tuningRegistry';
+
+import { collectVisualizerTunings, getStoredVisualizerTunings } from './src/components/visualizer/tuningRegistry';
 import { useMotionSettingsStore } from './src/stores/useMotionSettingsStore';
 import { annotateLyricLines } from './src/utils/lyrics/renderHints';
 
@@ -35,6 +35,7 @@ type Track = {
     mode: string;
     reduceMotion: boolean;
     fontScale: number;
+    daylight?: boolean;
 };
 type Tick = { time: number; index: number; paused: boolean; bass: number; mid: number; high: number };
 type Message = { type: 'ready' } | { type: 'seek'; time: number } | { type: 'error'; message: string };
@@ -109,16 +110,8 @@ const theme: Theme = {
 const defaults = Object.fromEntries(getStoredVisualizerTunings().map(t => [t.settingsKey, t.defaults]));
 const visualizerTunings = collectVisualizerTunings(defaults);
 visualizerTunings.pendolo = { ...DEFAULT_PENDOLO_TUNING, showCoverOnWatchFace: true, showGearDecor: 'full' };
-const background = { mode: DEFAULT_VISUALIZER_BACKGROUND_MODE, ...backgroundTuningConfig(defaults) };
 const glass: Theme = { ...theme, fontWeight: 300, backgroundColor: '#010104', primaryColor: '#d4eff0',
     secondaryColor: '#758798', accentColor: '#9baed6' };
-const sky = Array.from({length: 94}, (_, i) => {
-    const x = (0.5 + Math.sin(i * 178.32 + 3.14) * 0.49) * 100;
-    const y = ((i * 0.618033989 + 0.138) % 1) * 100;
-    const bright = i % 7 === 0;
-    return 'radial-gradient(circle at ' + x + '% ' + y + '%, rgba(190,228,246,' +
-        (bright ? 0.84 : 0.38) + '), transparent ' + (bright ? 1.75 : 0.86) + 'px)';
-}).join(',');
 const currentTime = motionValue(0);
 const audioPower = motionValue(0);
 const audioBands: AudioBands = {
@@ -146,7 +139,7 @@ function paint() {
     const entry = getVisualizerRegistryEntry(mode);
     const dial = mode === 'pendolo';
     const wide = window.innerWidth > window.innerHeight * 1.12;
-    const palette = dial ? glass : theme;
+    const palette: Theme = track.daylight ? { ...theme, backgroundColor: "#f3f5f8", primaryColor: "#182331", secondaryColor: "#4c6275", accentColor: "#24558f" } : dial ? glass : theme;
     const tunes = dial ? { ...visualizerTunings, pendolo: {
         ...DEFAULT_PENDOLO_TUNING, ...visualizerTunings.pendolo, wheelCenterX: wide ? 0.211 : 0.067,
         arcRadius: wide ? Math.min(0.55, 0.317 * window.innerWidth / window.innerHeight - 0.06) : 0.31,
@@ -155,8 +148,7 @@ function paint() {
     const font = dial ? scale * Math.max(0.54, Math.min(1.65, window.innerWidth / 855)) : scale;
     root.render(
         <Boundary key={revision}>
-            <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', backgroundColor: palette.backgroundColor, color: palette.primaryColor,
-                        backgroundImage: dial ? sky + ',radial-gradient(circle at 16% 50%, #2e394e 0%, #171c27 27%, #000 56%)' : undefined }}
+            <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', backgroundColor: 'transparent', color: palette.primaryColor }}
                 onClick={entry.seeksOnLineClick ? undefined : event => {
                     if (event.defaultPrevented || clock.index < 0) return;
                     const selected = lines[clock.index];
@@ -165,12 +157,12 @@ function paint() {
                     }
                 }}>
                 <VisualizerRenderer
-                    mode={mode} visualizerTunings={tunes} background={dial ? {transparent: true, mode: 'common'} : background}
+                    mode={mode} visualizerTunings={tunes} background={{transparent: true, mode: 'common'}}
                     currentTime={currentTime} currentLineIndex={clock.index}
                     duration={duration} lines={lines} paused={clock.paused}
                     audioPower={audioPower} audioBands={audioBands}
                     seed={seed} songTitle={title} songArtist={artist} songAlbum={album}
-                    coverUrl={cover || null} theme={palette} subtitleTheme={palette} isDaylight={false}
+                    coverUrl={cover || null} theme={palette} subtitleTheme={palette} isDaylight={!!track.daylight}
                     staticMode={reduceMotion} backgroundStaticMode={reduceMotion}
                     lyricsFontScale={font} subtitleFontScale={font}
                     showText showHarmonySubtitle showSubtitleTranslation isPlayerChromeHidden
@@ -224,7 +216,7 @@ window.mixerTick = tick => {
 };
 window.mixerLoad = next => {
     try {
-        if (!isBuiltinVisualizerMode(next.mode)) throw new Error('Unsupported Folia mode: ' + next.mode);
+        if (!['diorama', 'pendolo', 'lumiere', 'hanabi'].includes(next.mode)) next = { ...next, mode: 'pendolo' };
         const nextLines = lyrics(next);
         track = next;
         lines = nextLines;

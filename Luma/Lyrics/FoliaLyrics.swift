@@ -5,10 +5,9 @@ import WebKit
 
 enum FoliaAnimations {
     static let modes = [
-        "pendolo", "cadenza", "cappella", "claddagh", "classic", "diorama",
-        "nebbia", "fume", "hanabi", "lumiere", "machi", "metaphor", "monet",
-        "partita", "sonnet", "still", "tempera", "tilt", "tune"
+        "diorama", "pendolo", "lumiere", "hanabi"
     ]
+    static func normalized(_ mode: String) -> String { modes.contains(mode) ? mode : "pendolo" }
 }
 
 struct FoliaStyleMenu: View {
@@ -21,8 +20,6 @@ struct FoliaStyleMenu: View {
                 ForEach(FoliaAnimations.modes, id: \.self) { style in
                     Text(verbatim: style.capitalized).tag(style)
                 }
-                Text("Clockwork · Native").tag("clock")
-                Text("Scrolling · Native").tag("native")
             }.pickerStyle(.inline)
         } label: {
             if compact {
@@ -49,17 +46,20 @@ struct FoliaLyrics: View {
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @State private var failed: String?
     @State private var cover: String?
     @State private var coverFor: URL?
 
     var body: some View {
         let song = player.current
-        let coverURL = song?.artwork?.url(pixels: 768)
+        let request = LumaSleeveRequest(song?.artwork)
+        let coverURL = request.hero
         let config = FoliaConfig(mode: mode, title: song?.title ?? "", artist: song?.artistLine ?? "",
                                  album: song?.album?.title ?? "", cover: coverFor == coverURL ? cover : nil,
                                  duration: player.duration, lines: lines, extras: lines.map(extra),
                                  reduced: reduceMotion || !app.settings.lyricsMotion,
+                                 daylight: scheme == .light,
                                  scale: Double(LyricsStyle(app.settings).fontSize / 30))
         TimelineView(.periodic(from: .now, by: 0.1)) { context in
             let time = player.position(at: context.date) + SyncedLyrics.lead - offset
@@ -94,7 +94,7 @@ struct FoliaLyrics: View {
             cover = nil
             coverFor = nil
             guard let coverURL else { return }
-            let encoded = await ImagePipeline.shared.foliaCover(coverURL)
+            let encoded = await ImagePipeline.shared.foliaCover(request)
             guard !Task.isCancelled else { return }
             coverFor = coverURL
             cover = encoded
@@ -103,9 +103,9 @@ struct FoliaLyrics: View {
 }
 
 private extension ImagePipeline {
-    func foliaCover(_ url: URL) async -> String? {
-        guard let image = await image(url, pixels: 768), !Task.isCancelled,
-              let jpeg = image.jpegData(compressionQuality: 0.86) else { return nil }
+    func foliaCover(_ request: LumaSleeveRequest) async -> String? {
+        guard let image = await lumaSleeve(request), !Task.isCancelled,
+              let jpeg = image.jpegData(compressionQuality: 0.95) else { return nil }
         return "data:image/jpeg;base64," + jpeg.base64EncodedString()
     }
 }
@@ -117,6 +117,7 @@ private struct FoliaConfig: Equatable {
     let lines: [LyricLine]
     let extras: [String?]
     let reduced: Bool
+    let daylight: Bool
     let scale: Double
 
     private func word(_ w: LyricWord) -> [String: Any] {
@@ -139,7 +140,7 @@ private struct FoliaConfig: Equatable {
         }
         return ["title": title, "artist": artist, "album": album, "cover": cover ?? "",
                 "duration": duration.isFinite ? duration : 0, "mode": mode, "reduceMotion": reduced,
-                "fontScale": scale, "lines": content]
+                "fontScale": scale, "daylight": daylight, "lines": content]
     }
 }
 

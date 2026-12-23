@@ -50,7 +50,7 @@ jobs:
           node-version: '24'
       - name: Test Best Part selection, chat, EQ and player integration
         run: bash build.sh --test
-      - name: Bundle and exercise all 19 Folia lyric animations
+      - name: Bundle and exercise all 4 Folia lyric animations
         run: FOLIA_TEST=1 bash Folia/build.sh
       - name: Package fully integrated Xcode source
         uses: actions/upload-artifact@v7.0.2

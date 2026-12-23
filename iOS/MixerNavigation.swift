@@ -7,9 +7,8 @@ extension Notification.Name {
     static let mixerResetTabPaths = Notification.Name("io.sosy.mixer.resetTabPaths")
 }
 
-struct RageMaxButton: View {
+struct MixerAIButton: View {
     @Environment(AppModel.self) private var app
-    @AppStorage("mixer.rage.max") private var maxMode = false
     @State private var open = false
     @State private var pending: MixerDestination?
     let section: String
@@ -17,7 +16,7 @@ struct RageMaxButton: View {
     var body: some View {
         Button { open = true } label: {
             Image(systemName: "sparkles")
-                .foregroundStyle(LinearGradient(colors: maxMode ? [.red, .blue] : [.teal, .blue],
+                .foregroundStyle(LinearGradient(colors: [.teal, .blue],
                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
                 .accessibilityLabel("Mixer AI")
         }

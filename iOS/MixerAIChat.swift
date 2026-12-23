@@ -18,8 +18,6 @@ struct MixerAIChat: View {
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    @AppStorage("mixer.rage") private var rage = false
-    @AppStorage("mixer.rage.max") private var maxMode = false
     @AppStorage("mixer.pro") private var pro = false
     @AppStorage("mixer.max.autoMorph") private var autoMorph = false
     @AppStorage("mixer.max.bass") private var adaptiveBass = false
@@ -44,9 +42,9 @@ struct MixerAIChat: View {
         var id: String { rawValue }
     }
 
-    private var modeName: String { maxMode ? "Rage MAX" : rage ? "Rage" : pro ? "Pro" : "Standard" }
+    private var modeName: String { pro ? "Pro" : "Standard" }
     private var working: Bool { task != nil }
-    private var tint: Color { maxMode ? .blue : rage ? .red : .teal }
+    private var tint: Color { pro ? .blue : .teal }
     private var historyURL: URL? { library.directory?.appending(path:"MixerChat.json") }
     private var modelName: String { server.isEmpty ? "On iPhone" : model }
     private var suggestions: [String] {
@@ -184,7 +182,7 @@ struct MixerAIChat: View {
                 Menu {
                     Button("Chat model",systemImage:"cpu") { sheet = .connection }
                     Section("Listening mode") {
-                        ForEach(["Standard","Pro","Rage","Rage MAX"],id:\.self) { name in
+                        ForEach(["Standard","Pro"],id:\.self) { name in
                             Button { selectMode(name) } label: {
                                 if name == modeName { Label(name,systemImage:"checkmark") } else { Text(name) }
                             }
@@ -220,8 +218,6 @@ struct MixerAIChat: View {
     private func selectMode(_ name:String) {
         withAnimation(.easeInOut(duration:0.95)) {
             pro = name != "Standard"
-            rage = name == "Rage" || name == "Rage MAX"
-            maxMode = name == "Rage MAX"
         }
         player.setMixerMastering(mastering)
     }
@@ -339,7 +335,7 @@ struct MixerAIChat: View {
             }
             let graphic = UserDefaults.standard.bool(forKey:"mixer.max.graphic")
             var status = feature + (value ? reply(" on."," açık.") : reply(" off."," kapalı."))
-            if value && !maxMode { status += reply(" Activates in Rage MAX."," Rage MAX modunda etkinleşir.") }
+            if value && !pro { status += reply(" Activates in Pro."," Pro modunda etkinleşir.") }
             if value && graphic && feature != "Mastering" {
                 status += reply(" The manual EQ overrides adaptation. Switch to Auto EQ in the equalizer."," Manuel EQ öncelikli. Ekolayzerden Auto EQ’yu seç.")
             }
@@ -400,7 +396,7 @@ struct MixerAIChat: View {
         let instructions = """
         You are Mixer, a general-purpose conversational assistant on iPhone. Answer ordinary questions on any topic, including learning, writing, translation, code, and music. Follow the user's language and explicit language requests. Default to \(language). \(detail)
         You have no live web access. Do not invent current facts, device state, or completed actions. You can suggest an in-app action only when asked to perform it. You cannot create or alter audio files.
-        For an action request only, return one line MIXER|command. The user must tap to confirm. Supported commands are open home, open library, open liked songs, open radio, open player, open lyrics, open queue, open downloads, open search, open equalizer, open settings, open profile, find QUERY, play QUERY, play 2, play my liked songs, start my radio, pause, resume, next, previous, loop the best part, loop from here, stop loop, like this song, increase bass, decrease bass, reset eq, shuffle on, shuffle off, add to queue, stats, light mode, dark mode, pro, rage, rage max. Never put a URL in a command. For questions and explanations use plain text.
+        For an action request only, return one line MIXER|command. The user must tap to confirm. Supported commands are open home, open library, open liked songs, open radio, open player, open lyrics, open queue, open downloads, open search, open equalizer, open settings, open profile, find QUERY, play QUERY, play 2, play my liked songs, start my radio, pause, resume, next, previous, loop the best part, loop from here, stop loop, like this song, increase bass, decrease bass, reset eq, shuffle on, shuffle off, add to queue, stats, light mode, dark mode, standard, pro. Never put a URL in a command. For questions and explanations use plain text.
         """
         let limit = depth == 0 ? 4 : depth == 2 ? 16 : 10
         let past = lines.dropLast().suffix(limit).map { ($0.user ? "User: " : "Mixer: ") + $0.text }.joined(separator:"\n")

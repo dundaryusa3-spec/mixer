@@ -1,6 +1,6 @@
 import Foundation
 @main
-struct RageEQTests {
+struct MixerEQTests {
     static func main() {
         precondition(Equalizer.design(Array(repeating:0,count:31),sampleRate:48000) == nil)
         for rate in [44100.0,48000.0,96000.0] {
@@ -23,6 +23,6 @@ struct RageEQTests {
             }
         }
         precondition(Equalizer.design(EqualizerPreset.rock.gains,sampleRate:48000) != nil)
-        print("Rage MAX 31-band and legacy EQ tests passed.")
+        print("Mixer 31-band and legacy EQ tests passed.")
     }
 }

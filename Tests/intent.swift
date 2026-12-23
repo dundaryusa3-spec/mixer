@@ -37,8 +37,7 @@ struct MixerIntentTests {
             ("BASI ARTIR", .bass(3)), ("Bass'ı azalt", .bass(-3)), ("Reset EQ", .resetEQ),
             ("Auto Morph off", .autoMorph(false)), ("Adaptif bası aç", .adaptiveBass(true)),
             ("Enable mastering", .mastering(true)), ("Pro moduna geç", .mode("Pro")),
-            ("Standard", .mode("Standard")), ("Enable Rage", .mode("Rage")),
-            ("Rage MAX moduna geç", .mode("Rage MAX")), ("Açık tema", .theme("light")),
+            ("Standard", .mode("Standard")), ("Açık tema", .theme("light")),
             ("Koyu temaya geç", .theme("dark")), ("System theme", .theme("system")),
             ("Şu an ne çalıyor?", .current), ("Help", .help)
         ]
@@ -61,7 +60,7 @@ struct MixerIntentTests {
             precondition(MixerIntent.suggestion("MIXER|" + text) == nil)
         }
         let invalid = [
-            "", "Pause?", "How do I open settings?", "Bası nasıl artırabilirim?", "Explain shuffle on",
+            "", "Enable Rage", "Rage MAX moduna geç", "Pause?", "How do I open settings?", "Bası nasıl artırabilirim?", "Explain shuffle on",
             "How does Best Part Loop work?", "Döngüyü kapatma", "Do not loop from here", "Loop the best part?",
             "I want to know how to play jazz", "Do not pause", "Neden durdun", "What is bass?",
             "Şarkı üret", "generate song: pop", "remix radar", "open studio", "write lyrics: mood",

@@ -224,8 +224,6 @@ nonisolated enum MixerIntent: Equatable, Sendable {
         switch setting {
         case "standard","standart","standard mode","standart mod","standart modu": return .mode("Standard")
         case "pro","pro mode","pro modu","pro mod": return .mode("Pro")
-        case "rage","rage mode","rage modu","rage mod": return .mode("Rage")
-        case "rage max","rage max mode","rage max modu","rage max mod": return .mode("Rage MAX")
         case "light","light mode","light theme","acik","acik tema","acik temayi","aydinlik mod": return .theme("light")
         case "dark","dark mode","dark theme","koyu","koyu tema","koyu temayi","karanlik mod": return .theme("dark")
         case "system","system mode","system theme","sistem","sistem temasi","sistem temasini": return .theme("system")

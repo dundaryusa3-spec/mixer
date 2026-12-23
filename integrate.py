@@ -32,10 +32,10 @@ if 'PRODUCT_BUNDLE_IDENTIFIER = io.sosy.acestep;' not in project:
         f.write_text(f.read_text().replace('group.ivors.Koda','group.io.sosy.acestep'))
     edit('Koda/Screens/HomeView.swift','''            if app.settings.videoModeEnabled {
                 ToolbarItem(placement: .topBarLeading) { ModeToggle() }
-            }''','''            ToolbarItem(placement: .topBarLeading) { RageMaxButton(section: "Home") }''')
+            }''','''            ToolbarItem(placement: .topBarLeading) { MixerAIButton(section: "Home") }''')
     edit('Koda/Screens/LibraryView.swift','''        .toolbar {
             ToolbarItem(placement: .topBarTrailing) {''','''        .toolbar {
-            ToolbarItem(placement: .topBarLeading) { RageMaxButton(section: "Library") }
+            ToolbarItem(placement: .topBarLeading) { MixerAIButton(section: "Library") }
             ToolbarItem(placement: .topBarTrailing) {''')
     cut('Koda/Onboarding/OnboardingView.swift','                // Off unless chosen:','            }\n            .padding(.horizontal, 32)')
     cut('Koda/Screens/SettingsView.swift','                Section {\n                    Toggle(isOn: $settings.videoModeEnabled)','                Section {\n                    NavigationLink {\n                        LyricsSettingsView()')
@@ -208,18 +208,18 @@ if 'func setMixerMorphEQ' not in (root/player).read_text():
         }
         let item = AVPlayerItem(asset: asset)''')
 
-# MAX requests the highest available stream quality regardless of network class.
-if 'mixer.rage.max' not in (root/player).read_text():
+# Pro requests the highest available stream quality regardless of network class.
+if 'mixer.pro' not in (root/player).read_text():
     s=(root/player).read_text()
-    s=s.replace('quality: streamQuality)', 'quality: UserDefaults.standard.bool(forKey:"mixer.rage.max") ? .high : streamQuality)')
+    s=s.replace('quality: streamQuality)', 'quality: UserDefaults.standard.bool(forKey:"mixer.pro") ? .high : streamQuality)')
     (root/player).write_text(s)
 
 
 for section, indent in [('Radio',16), ('Search',12)]:
     name = f'Koda/Screens/{section}View.swift'
-    if 'RageMaxButton(section:' not in (root/name).read_text():
+    if 'MixerAIButton(section:' not in (root/name).read_text():
         anchor = ' '*indent+'ToolbarItem(placement: .topBarTrailing) {'
-        button = ' '*indent+'ToolbarItem(placement: .topBarLeading) { RageMaxButton(section: "'+section+'") }'
+        button = ' '*indent+'ToolbarItem(placement: .topBarLeading) { MixerAIButton(section: "'+section+'") }'
         edit(name, anchor, button+'\n'+anchor)
 
 # Third-octave filters use actual 31 individual biquad bands, keeping legacy presets intact.
@@ -251,7 +251,7 @@ if 'func setMixerGraphicEQ' not in (root/player).read_text():
         TransitionDSP.setEqualizer(gains.map(Float.init))
     }
     public func setMixerMastering(_ enabled: Bool) {
-        TransitionDSP.setMastering(enabled && UserDefaults.standard.bool(forKey:"mixer.rage.max"))
+        TransitionDSP.setMastering(enabled && UserDefaults.standard.bool(forKey:"mixer.pro"))
     }
     public func setMixerMorphEQ(x: Double, y: Double, z: Double, width: Double, persist: Bool = true) {
         guard [x,y,z,width].allSatisfy({ $0.isFinite }) else { return }
@@ -260,7 +260,7 @@ if 'func setMixerGraphicEQ' not in (root/player).read_text():
     edit(player,'        UserDefaults.standard.set(gains.map(Double.init), forKey:"mixer.eq.gains")','        if persist { UserDefaults.standard.set(gains.map(Double.init), forKey:"mixer.eq.gains") }')
     edit(player,'saved.count == 10 {','[10,31].contains(saved.count) {')
     edit(player,'        let item = AVPlayerItem(asset: asset)','''        let defaults = UserDefaults.standard
-        TransitionDSP.setMastering(defaults.bool(forKey:"mixer.rage.max") && (defaults.object(forKey:"mixer.max.master") == nil || defaults.bool(forKey:"mixer.max.master")))
+        TransitionDSP.setMastering(defaults.bool(forKey:"mixer.pro") && (defaults.object(forKey:"mixer.max.master") == nil || defaults.bool(forKey:"mixer.max.master")))
         let item = AVPlayerItem(asset: asset)''')
 if 'static func setMastering' not in (root/dsp).read_text():
     edit(dsp,'    static func setEqualizer(_ gains: [Float]) {','''    private static let mastering = OSAllocatedUnfairLock(initialState: false)
@@ -295,7 +295,7 @@ if 'func updateMixerAdaptive' not in (root/player).read_text():
     private var mixerAdaptiveSpectrum = SIMD3<Double>.zero
     private func updateMixerAdaptive() {
         let d = UserDefaults.standard
-        let enabled = d.bool(forKey:"mixer.rage.max")
+        let enabled = d.bool(forKey:"mixer.pro")
         setMixerMastering(d.object(forKey:"mixer.max.master") == nil || d.bool(forKey:"mixer.max.master"))
         guard !d.bool(forKey:"mixer.max.graphic") else { mixerAdaptiveActive = false; return }
         let auto = enabled && d.bool(forKey:"mixer.max.autoMorph")
