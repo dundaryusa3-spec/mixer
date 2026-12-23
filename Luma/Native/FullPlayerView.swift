@@ -36,7 +36,8 @@ struct FullPlayerView: View {
             let layout = ImmersivePlayerMetrics(size: size, topInset: top, bottomInset: bottom)
             ZStack {
                 PlayerBackdrop()
-                    .overlay { FoliaBackdropTint() }
+                    .frame(width: size.width, height: size.height)
+                    .overlay { FoliaPlayerScene() }
                     .allowsHitTesting(false)
                 movingArtwork(layout)
                 if focusLyrics && surface == .lyrics {

@@ -36,7 +36,7 @@ type Track = {
     reduceMotion: boolean;
     fontScale: number;
     daylight?: boolean;
-    backgroundRGB?: number;
+    backdropOnly?: boolean;
 };
 type Tick = { waiting?: boolean; time: number; index: number; paused: boolean; bass: number; mid: number; high: number };
 type Message = { type: 'ready' } | { type: 'seek'; time: number } | { type: 'error'; message: string };
@@ -140,11 +140,9 @@ function paint() {
     const entry = getVisualizerRegistryEntry(mode);
     const dial = mode === 'pendolo';
     const wide = window.innerWidth > window.innerHeight * 1.12;
-    const basePalette: Theme = track.daylight ? { ...theme, backgroundColor: "#f3f5f8", primaryColor: "#182331", secondaryColor: "#4c6275", accentColor: "#24558f" } : dial ? glass : theme;
-    const palette = track.backgroundRGB == null ? basePalette : {
-        ...(dial ? glass : theme), backgroundColor: '#' + track.backgroundRGB.toString(16).padStart(6, '0'),
-    };
-    const tunes = dial ? { ...visualizerTunings, pendolo: {
+    const palette: Theme = track.daylight ? { ...theme, backgroundColor: "#f3f5f8", primaryColor: "#182331", secondaryColor: "#4c6275", accentColor: "#24558f" } : dial ? glass : theme;
+    const backdrop = !!track.backdropOnly;
+    const tunes = dial && !backdrop ? { ...visualizerTunings, pendolo: {
         ...DEFAULT_PENDOLO_TUNING, ...visualizerTunings.pendolo, wheelCenterX: wide ? 0.211 : 0.067,
         arcRadius: wide ? Math.min(0.55, 0.317 * window.innerWidth / window.innerHeight - 0.06) : 0.31,
         activeScale: 1.26, parallaxDepth: 0, showGearDecor: 'full' as const,
@@ -152,7 +150,7 @@ function paint() {
     const font = dial ? scale * Math.max(0.54, Math.min(1.65, window.innerWidth / 855)) : scale;
     root.render(
         <Boundary key={revision}>
-            <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', backgroundColor: 'transparent', color: palette.primaryColor }}
+            <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', backgroundColor: backdrop ? palette.backgroundColor : 'transparent', color: palette.primaryColor }}
                 onClick={entry.seeksOnLineClick ? undefined : event => {
                     if (clock.waiting || event.defaultPrevented || clock.index < 0) return;
                     const selected = lines[clock.index];
@@ -161,7 +159,7 @@ function paint() {
                     }
                 }}>
                 <VisualizerRenderer
-                    mode={mode} visualizerTunings={tunes} background={{transparent: true, mode: 'common'}}
+                    mode={mode} visualizerTunings={tunes} background={backdrop ? undefined : {transparent: true, mode: 'common'}}
                     currentTime={currentTime} currentLineIndex={clock.index}
                     duration={duration} lines={lines} paused={clock.paused}
                     audioPower={audioPower} audioBands={audioBands}
@@ -169,8 +167,8 @@ function paint() {
                     coverUrl={cover || null} theme={palette} subtitleTheme={palette} isDaylight={!!track.daylight}
                     staticMode={reduceMotion} backgroundStaticMode={reduceMotion}
                     lyricsFontScale={font} subtitleFontScale={font}
-                    showText={!clock.waiting} showHarmonySubtitle={!clock.waiting}
-                    showSubtitleTranslation={!clock.waiting} isPlayerChromeHidden
+                    showText={!backdrop && !clock.waiting} showHarmonySubtitle={!backdrop && !clock.waiting}
+                    showSubtitleTranslation={!backdrop && !clock.waiting} isPlayerChromeHidden
                     onLyricLineSeek={seek}
                 />
             </div>
