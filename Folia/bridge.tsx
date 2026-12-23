@@ -3,6 +3,8 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { motionValue } from 'framer-motion';
 import { Buffer } from 'buffer';
+// Pixi's CSP polyfill generates uniform setters without dynamic JavaScript.
+import 'pixi.js/unsafe-eval';
 import './src/i18n/config';
 import './src/index.css';
 import VisualizerRenderer from './src/components/visualizer/VisualizerRenderer';
@@ -108,6 +110,15 @@ const defaults = Object.fromEntries(getStoredVisualizerTunings().map(t => [t.set
 const visualizerTunings = collectVisualizerTunings(defaults);
 visualizerTunings.pendolo = { ...DEFAULT_PENDOLO_TUNING, showCoverOnWatchFace: true, showGearDecor: 'full' };
 const background = { mode: DEFAULT_VISUALIZER_BACKGROUND_MODE, ...backgroundTuningConfig(defaults) };
+const glass: Theme = { ...theme, fontWeight: 300, backgroundColor: '#010104', primaryColor: '#d4eff0',
+    secondaryColor: '#758798', accentColor: '#9baed6' };
+const sky = Array.from({length: 94}, (_, i) => {
+    const x = (0.5 + Math.sin(i * 178.32 + 3.14) * 0.49) * 100;
+    const y = ((i * 0.618033989 + 0.138) % 1) * 100;
+    const bright = i % 7 === 0;
+    return 'radial-gradient(circle at ' + x + '% ' + y + '%, rgba(190,228,246,' +
+        (bright ? 0.84 : 0.38) + '), transparent ' + (bright ? 1.75 : 0.86) + 'px)';
+}).join(',');
 const currentTime = motionValue(0);
 const audioPower = motionValue(0);
 const audioBands: AudioBands = {
@@ -133,9 +144,19 @@ function paint() {
     const scale = Math.min(3, Math.max(0.5, number(fontScale, 1)));
     const seed = JSON.stringify([title, artist, album, duration]);
     const entry = getVisualizerRegistryEntry(mode);
+    const dial = mode === 'pendolo';
+    const wide = window.innerWidth > window.innerHeight * 1.12;
+    const palette = dial ? glass : theme;
+    const tunes = dial ? { ...visualizerTunings, pendolo: {
+        ...DEFAULT_PENDOLO_TUNING, ...visualizerTunings.pendolo, wheelCenterX: wide ? 0.211 : 0.067,
+        arcRadius: wide ? Math.min(0.55, 0.317 * window.innerWidth / window.innerHeight - 0.06) : 0.31,
+        activeScale: 1.26, parallaxDepth: 0, showGearDecor: 'full' as const,
+    } } : visualizerTunings;
+    const font = dial ? scale * Math.max(0.54, Math.min(1.65, window.innerWidth / 855)) : scale;
     root.render(
         <Boundary key={revision}>
-            <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', backgroundColor: theme.backgroundColor, color: theme.primaryColor }}
+            <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', backgroundColor: palette.backgroundColor, color: palette.primaryColor,
+                        backgroundImage: dial ? sky + ',radial-gradient(circle at 16% 50%, #2e394e 0%, #171c27 27%, #000 56%)' : undefined }}
                 onClick={entry.seeksOnLineClick ? undefined : event => {
                     if (event.defaultPrevented || clock.index < 0) return;
                     const selected = lines[clock.index];
@@ -144,14 +165,14 @@ function paint() {
                     }
                 }}>
                 <VisualizerRenderer
-                    mode={mode} visualizerTunings={visualizerTunings} background={background}
+                    mode={mode} visualizerTunings={tunes} background={dial ? {transparent: true, mode: 'common'} : background}
                     currentTime={currentTime} currentLineIndex={clock.index}
                     duration={duration} lines={lines} paused={clock.paused}
                     audioPower={audioPower} audioBands={audioBands}
                     seed={seed} songTitle={title} songArtist={artist} songAlbum={album}
-                    coverUrl={cover || null} theme={theme} subtitleTheme={theme} isDaylight={false}
+                    coverUrl={cover || null} theme={palette} subtitleTheme={palette} isDaylight={false}
                     staticMode={reduceMotion} backgroundStaticMode={reduceMotion}
-                    lyricsFontScale={scale} subtitleFontScale={scale}
+                    lyricsFontScale={font} subtitleFontScale={font}
                     showText showHarmonySubtitle showSubtitleTranslation isPlayerChromeHidden
                     onLyricLineSeek={seek}
                 />
@@ -225,4 +246,5 @@ document.addEventListener('visibilitychange', () => {
         frame = requestAnimationFrame(animate);
     }
 });
+window.addEventListener('resize', () => { if (track?.mode === 'pendolo') paint(); });
 post({ type: 'ready' });

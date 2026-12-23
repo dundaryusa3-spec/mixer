@@ -34,6 +34,7 @@ extension LyricsClient {
                   let body = await fetch(Self.amllBase + "get", ["id": String(id)]),
                   let item = try? JSON(data: body), item["status"].int == 200 else { return nil }
             guard item["data"]["id"].int == id, let ttml = item["data"]["lyrics"].nonEmpty,
+                  !ttml.localizedCaseInsensitiveContains("<!DOCTYPE"),
                   let lines = Lyrics.parseTTML(ttml), !lines.isEmpty else { continue }
             if let duration = query.duration, duration > 0, let end = lines.last?.time, end > duration + 3 { continue }
             return .synced(lines)

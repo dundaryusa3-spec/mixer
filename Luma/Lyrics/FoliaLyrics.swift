@@ -215,7 +215,7 @@ private struct FoliaScreen: UIViewRepresentable {
             }
             pending = true
             let js = changed ? "window.mixerLoad(payload); window.mixerTick(tick)" : "window.mixerTick(tick)"
-            view.callAsyncJavaScript(js, arguments: args, in: nil, contentWorld: .page) { [weak self] result in
+            view.callAsyncJavaScript(js, arguments: args, in: nil, in: .page) { [weak self] result in
                 guard let self else { return }
                 self.pending = false
                 if case .failure = result { self.fail() }

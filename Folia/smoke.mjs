@@ -17,13 +17,13 @@ const server = createServer((req, res) => {
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const url = 'http://127.0.0.1:' + server.address().port;
-const exe = ['/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
+const exe = process.env.CHROME_BIN || ['/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
 const browser = await chromium.launch({ executablePath:exe, args:['--enable-unsafe-swiftshader','--disable-dev-shm-usage'] });
 const errors = [];
 try {
     const page = await browser.newPage({viewport:{width:800,height:420}});
     page.on('pageerror', e => errors.push(String(e)));
-    page.on('console', msg => { if(msg.type() === 'error') console.log(msg.text().slice(0,170)); });
+    page.on('console', msg => { if(msg.type() === 'error') { console.log(msg.text().slice(0,170)); if (/initialization failed|unsafe-eval|uncaught|could not load/i.test(msg.text())) errors.push(msg.text().slice(0,170)); } });
     await page.route('**/*', route => route.request().url().startsWith(url) ? route.continue() : route.abort());
     await page.addInitScript(() => {
         window.messages = [];

@@ -195,7 +195,6 @@ struct FullPlayerView: View {
                     SleepTimerMenu()
                     Menu("Player appearance", systemImage: "photo") {
                         Toggle("Immersive artwork", isOn: $immersive)
-
                     }
                     FoliaStyleMenu()
                     if panel == .lyrics { LyricsTimingMenu(songId: song.id) }

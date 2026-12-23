@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' mixer-lyrics: 'wasm-unsafe-eval'; style-src 'self' mixer-lyrics: 'unsafe-inline'; img-src 'self' mixer-lyrics: data: blob:; font-src 'self' mixer-lyrics: data: blob:; media-src 'self' mixer-lyrics: data: blob:; worker-src 'self' mixer-lyrics: blob:; connect-src 'self' mixer-lyrics: data: blob:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-643VY6uODX5dKc5+gzIfj32ar9FcWZZIriQt2v0No+Y=' mixer-lyrics: 'wasm-unsafe-eval'; style-src 'self' mixer-lyrics: 'unsafe-inline'; img-src 'self' mixer-lyrics: data: blob:; font-src 'self' mixer-lyrics: data: blob:; media-src 'self' mixer-lyrics: data: blob:; worker-src 'self' mixer-lyrics: blob:; connect-src 'self' mixer-lyrics: data: blob:; base-uri 'none'; form-action 'none'">
   <title>Mixer Lyrics</title>
   <style>
     html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
@@ -13,6 +13,30 @@
 </head>
 <body>
   <div id="root"></div>
+  <script>
+    // Some custom WKURLSchemeHandler origins deny access before Folia's stores initialize.
+    for (const name of ['localStorage', 'sessionStorage']) {
+      try {
+        window[name].getItem('mixer');
+      } catch {
+        const memory = new Map();
+        Object.defineProperty(window, name, { value: {
+          get length() { return memory.size; },
+          clear() { memory.clear(); },
+          key(i) { return Array.from(memory.keys())[i] ?? null; },
+          getItem(k) { return memory.get(String(k)) ?? null; },
+          removeItem(k) { memory.delete(String(k)); },
+          setItem(k, v) { memory.set(String(k), String(v)); }
+        } });
+      }
+    }
+    window.addEventListener('error', event => {
+      if (window.mixerLoad || (event.target !== window && !(event.target instanceof HTMLScriptElement))) return;
+      const message = event.message || 'Folia bundle could not load.';
+      document.body.dataset.error = message;
+      window.webkit?.messageHandlers?.mixer?.postMessage({ type: 'error', message });
+    }, true);
+  </script>
   <script type="module" src="./bridge.tsx"></script>
 </body>
 </html>

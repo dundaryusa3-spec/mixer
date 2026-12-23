@@ -16,7 +16,11 @@ cp "$src/bridge.tsx" "$src/index.html" "$src/ios.config.ts" .
 rm -f public/folia-cover-sw.js public/icon.svg.bak
 unset ELECTRON
 npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
-npx vite build --config ios.config.ts --logLevel warn
+if [[ "${FOLIA_TEST:-0}" == 1 ]]; then
+  printf '%s\n' '{"extends":"./tsconfig.json","include":["./bridge.tsx","./src/**/*"]}' > tsconfig.bridge.json
+  node_modules/.bin/tsc --noEmit -p tsconfig.bridge.json
+fi
+node_modules/.bin/vite build --config ios.config.ts --logLevel warn
 cp LICENSE dist/Folia-AGPL.txt
 
 node --input-type=module <<'NODE'
