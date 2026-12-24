@@ -3,6 +3,21 @@ on:
   push:
     branches: [ios-mixer-chat-intel15]
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Mac for the iPhone build
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-26-intel
+          - macos-15-intel
+          - xcode-27
+          - macos-26
+          - macos-15
+      ipa_only:
+        description: Skip separate tests and source archive
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -10,9 +25,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   iphone:
-    runs-on: macos-15-intel
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    name: iphone
+    runs-on: ${{ inputs.mac || 'macos-15-intel' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
@@ -21,16 +35,18 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Require Intel macOS 15 with Xcode 26.3
+      - name: Select iPhone toolchain
         run: |
           sw_vers
           uname -m
-          test "$(uname -m)" = x86_64
-          test "$(sw_vers -productVersion | cut -d. -f1)" = 15
+          if [[ "$(sw_vers -productVersion | cut -d. -f1)" == 15 ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
       - name: Verify assistant commands and player integration
-        if: ${{ !contains(github.event.head_commit.message, '[ipa-only]') }}
+        if: ${{ !inputs.ipa_only && !contains(github.event.head_commit.message, '[ipa-only]') }}
         run: bash build.sh --test
       - name: Compile arm64 and package Mixer
         run: bash build.sh
@@ -42,7 +58,7 @@ jobs:
           compression-level: 0
 
   source:
-    if: ${{ !contains(github.event.head_commit.message, '[ipa-only]') }}
+    if: ${{ !inputs.ipa_only && !contains(github.event.head_commit.message, '[ipa-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
