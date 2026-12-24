@@ -30,38 +30,6 @@ struct FoliaPlayerScene: View {
     }
 }
 
-private struct VocalCue: View {
-    let progress: Double
-    let position: Double
-    let remaining: Double
-    let still: Bool
-
-    var body: some View {
-        let finish = still ? 1.0 : min(1.0, max(0.0, remaining / 0.36))
-        HStack(spacing: 11) {
-            ForEach(0..<3, id: \.self) { i in
-                let phase = position * 4.4 - Double(i) * 1.04
-                let pulse = still ? 0.65 : pow((1.0 + cos(phase)) * 0.5, 3.0)
-                Circle()
-                    .fill(Color.white.opacity(progress * 3 >= Double(i + 1) ? 1 : 0.24))
-                    .overlay { Circle().trim(from: 0, to: min(1, max(0, progress * 3 - Double(i)))).stroke(.white, lineWidth: 1.5).rotationEffect(.degrees(-90)) }
-                    .frame(width: 9, height: 9)
-                    .shadow(color: .white.opacity(0.55 * pulse), radius: 7)
-                    .shadow(color: .black.opacity(0.45), radius: 3)
-                    .scaleEffect(0.78 + 0.42 * pulse)
-                    .opacity(0.4 + 0.6 * pulse)
-                    .offset(y: still ? 0 : -3.0 * pulse)
-            }
-        }
-        .scaleEffect(0.65 + 0.35 * finish)
-        .opacity(finish)
-        .animation(still ? nil : .linear(duration: 0.10), value: position)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Instrumental")
-        .allowsHitTesting(false)
-    }
-}
-
 struct FoliaStyleMenu: View {
     var compact = false
     @AppStorage("luma.lyrics.animation") private var mode = "pendolo"
@@ -89,31 +57,81 @@ struct FoliaStyleMenu: View {
     }
 }
 
-// Measure the entire break, not the time left when the player seeks into it.
-private func vocalBreaks(_ lines: [LyricLine], duration: Double, offset: Double) -> [Range<Double>] {
-    guard !lines.isEmpty else { return [] }
-    var gaps: [Range<Double>] = []
-    var through = -offset
-    for (i, line) in lines.enumerated() {
-        let words = line.words + line.background
-        if words.isEmpty && line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
-        let start = words.map(\.start).min() ?? line.time
-        if start > through { gaps.append(through..<start) }
-        let next = i + 1 < lines.count ? lines[i + 1].time : duration - offset
-        let end: Double
-        if let last = words.map(\.end).max(), last > start {
-            end = last
-        } else if let stamp = line.end, stamp > start, next <= 0 || stamp < next {
-            end = stamp
-        } else {
-            // Plain LRC may substitute the following timestamp for a missing end.
-            let estimate = start + min(8.0, max(4.0, Double(line.text.count) * 0.14))
-            end = next - estimate >= 4 ? estimate : max(start, next)
+// Build a stable timeline so Pendolo can scroll through an instrumental like any other row.
+private enum FoliaTimeline {
+    static func stretch(title: String, duration: Double, last: LyricLine) -> Double {
+        let name = title.lowercased()
+        let pattern = #"\b(slowed|slow\s*(?:\+|&|and)?\s*reverb|yavaşlatılmış|yavaslatilmis)\b"#
+        guard name.range(of: pattern, options: .regularExpression) != nil,
+              duration.isFinite, duration > 0 else { return 1 }
+        let tail = (last.words + last.background).map(\.end).max() ?? last.end ?? (last.time + 4)
+        // Leave already retimed lyrics alone. Reserve a short outro when speed is unknown.
+        guard tail > 0, duration - tail >= max(6, duration * 0.055) else { return 1 }
+        let normalized = name.replacingOccurrences(of: ",", with: ".")
+        if let range = normalized.range(of: #"\b(0\.[5-9][0-9]*\s*[x×]|[5-9][0-9]\s*%)"#, options: .regularExpression) {
+            let token = normalized[range]
+            if let value = Double(String(token.dropLast()).trimmingCharacters(in: .whitespaces)) {
+                let factor = (token.last == "%" ? 100.0 : 1.0) / value
+                if tail * factor <= duration + 1 { return factor }
+            }
         }
-        through = max(through, end)
+        guard tail >= duration * 0.6, last.time > 20 else { return 1 }
+        let ratio = (duration - min(6, duration * 0.03)) / tail
+        return ratio >= 1.04 ? ratio : 1
     }
-    if duration - offset > through { gaps.append(through..<(duration - offset)) }
-    return gaps
+
+    static func rows(_ input: [LyricLine], title: String, duration: Double, offset: Double) -> [LyricLine] {
+        let markers = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "♪♫♬…·.•●"))
+        let vocals = input.filter { row in
+            if !row.text.trimmingCharacters(in: markers).isEmpty { return true }
+            return (row.words + row.background).contains { !$0.text.trimmingCharacters(in: markers).isEmpty }
+        }
+        guard let last = vocals.last else { return [] }
+        let factor = stretch(title: title, duration: duration, last: last)
+        func scaled(_ word: LyricWord) -> LyricWord {
+            LyricWord(text: word.text, start: word.start * factor, end: word.end * factor, spaceAfter: word.spaceAfter)
+        }
+        var output: [LyricLine] = []
+        var through = -offset
+        func insertBreak(until next: Double) {
+            let span = next - through
+            guard span >= 4, span.isFinite else { return }
+            let step = span / 3
+            var dots: [LyricWord] = []
+            for i in 0..<3 {
+                let start = through + Double(i) * step
+                dots.append(LyricWord(text: "●", start: start, end: start + step, spaceAfter: i < 2))
+            }
+            output.append(LyricLine(id: -output.count - 1, time: through, text: "● ● ●", words: dots, end: next))
+        }
+        for (i, original) in vocals.enumerated() {
+            var line = original
+            if factor != 1 {
+                line.time *= factor
+                line.end = original.end.map { $0 * factor }
+                line.words = original.words.map(scaled)
+                line.background = original.background.map(scaled)
+            }
+            insertBreak(until: line.time)
+            let next = i + 1 < vocals.count ? vocals[i + 1].time * factor : duration - offset
+            let end: Double
+            if let lastWord = (line.words + line.background).map(\.end).max(), lastWord > line.time {
+                end = lastWord
+            } else if let stamp = line.end, stamp > line.time, abs(stamp - next) > 0.001 {
+                end = stamp
+            } else {
+                // Plain LRC often supplies only the following line's start.
+                let estimate = line.time + factor * min(8, max(4, Double(line.text.count) * 0.14))
+                end = next - estimate >= 4 ? estimate : max(line.time, next)
+            }
+            through = max(through, end)
+            // Hold the row across short pauses without stretching its sung words.
+            line.end = next > through && next - through < 4 ? next : end
+            output.append(line)
+        }
+        insertBreak(until: duration - offset)
+        return output
+    }
 }
 
 // Feather only the inset WebKit scene. Keep the full-screen scene and buttons intact.
@@ -170,20 +188,23 @@ struct FoliaLyrics: View {
         let song = player.current
         let request = LumaSleeveRequest(song?.artwork)
         let coverURL = request.hero
+        let rows = FoliaTimeline.rows(lines, title: song?.title ?? "", duration: player.duration, offset: offset)
         let config = FoliaConfig(fps: saving ? 30 : fps, speed: backdropOnly ? speed : 1, backdropOnly: backdropOnly, mode: mode, title: song?.title ?? "", artist: song?.artistLine ?? "",
                                  album: song?.album?.title ?? "", cover: coverFor == coverURL ? cover : nil,
-                                 duration: player.duration, lines: lines, extras: lines.map(extra),
+                                 duration: player.duration, lines: rows, extras: rows.map { $0.id < 0 ? nil : extra($0) },
                                  reduced: reduceMotion || !app.settings.lyricsMotion || saving,
                                  daylight: !backdropOnly && scheme == .light,
                                  scale: Double(LyricsStyle(app.settings).fontSize / 30))
-        let breaks = vocalBreaks(lines, duration: player.duration, offset: offset)
         TimelineView(.periodic(from: .now, by: 0.1)) { context in
             let playback = player.position(at: context.date)
             let now = playback - offset
-            let gap = breaks.first { $0.contains(now) }
-            let waiting = backdropOnly || gap != nil
-            let time = playback + SyncedLyrics.lead - offset
-            let current = Lyrics.index(of: time, in: lines)
+            let waiting = backdropOnly
+            let active = Lyrics.index(of: now, in: rows)
+            let ahead = Lyrics.index(of: now + SyncedLyrics.lead, in: rows)
+            let cue = active.map { rows[$0].id < 0 } ?? false
+            let approachingCue = ahead.map { rows[$0].id < 0 } ?? false
+            let time = cue || approachingCue ? now : now + SyncedLyrics.lead
+            let current = cue || approachingCue ? active : ahead
             Group {
                 if FoliaAnimations.modes.contains(mode) && failed != mode {
                     FoliaScreen(config: config, time: time, index: current ?? -1, waiting: waiting,
@@ -194,28 +215,23 @@ struct FoliaLyrics: View {
                         .brightness(backdropOnly ? (light - 1) * 0.4 : 0)
                         .modifier(LyricEdgeBlend(backdrop: backdropOnly))
                         .overlay(alignment: .bottomTrailing) {
-                            if !waiting, let current, lines.indices.contains(current) {
-                                Button { share(lines[current]) } label: {
+                            if !waiting, let current, rows.indices.contains(current), rows[current].id >= 0 {
+                                Button { share(rows[current]) } label: {
                                     Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
                                 }.accessibilityLabel("Share lyrics")
                             }
                         }
                 } else if !backdropOnly {
-                    AuroraLyrics(lines: lines, current: current, waiting: waiting,
+                    AuroraLyrics(lines: rows, current: current, waiting: waiting,
                                  interlude: nil,
-                                 offset: offset, extra: extra, share: share)
+                                 offset: offset, extra: { $0.id < 0 ? nil : extra($0) },
+                                 share: { if $0.id >= 0 { share($0) } })
                         .overlay(alignment: .bottom) {
                             if failed == mode {
                                 Button("Animation unavailable · Retry") { failed = nil }
                                     .font(.caption).buttonStyle(.glass)
                             }
                         }
-                }
-            }
-            .overlay {
-                if let gap, gap.upperBound - gap.lowerBound >= 4.0 {
-                    VocalCue(progress: (now - gap.lowerBound) / (gap.upperBound - gap.lowerBound), position: now, remaining: gap.upperBound - now,
-                             still: reduceMotion || !app.settings.lyricsMotion)
                 }
             }
         }
