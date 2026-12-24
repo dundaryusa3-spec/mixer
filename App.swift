@@ -1,432 +1,326 @@
 import SwiftUI
-import Security
-import UserNotifications
+import AVFoundation
+import PhotosUI
+import Translation
+import UniformTypeIdentifiers
 
-enum Vault {
- static func query(_ key:String)->[String:Any] {
-  [kSecClass as String:kSecClassGenericPassword,kSecAttrAccount as String:key,kSecAttrService as String:"GlassFlow"]
+let rose=Color(red:1,green:0.26,blue:0.44)
+let ice=Color(red:0.57,green:0.91,blue:1)
+let tones:[Color]=[.red,rose,.purple,.orange,.gray,ice,.indigo]
+let tools=["Kurgu","Stil","Efekt","Klip","Ses","Altyazı","Asistan"]
+let glyphs=["wand.and.stars","swatchpalette","sparkles","scissors","waveform","captions.bubble","bubble.left.and.text.bubble.right"]
+func stamp(_ t:Double)->String{String(format:"%02d:%02d",Int(max(0,t))/60,Int(max(0,t))%60)}
+@main struct AnimeFlow:App{
+ var body:some Scene{WindowGroup{Desk().preferredColorScheme(.dark)}}
+}
+final class Screen:UIView{
+ override class var layerClass:AnyClass{AVPlayerLayer.self}
+}
+struct PlayerSurface:UIViewRepresentable{
+ let player:AVPlayer
+ func makeUIView(context:Context)->Screen{
+  let view=Screen()
+  let l=view.layer as! AVPlayerLayer;l.player=player;l.videoGravity = .resizeAspect
+  return view
  }
- static func get(_ key:String)->String {
-  var q=query(key); q[kSecReturnData as String]=true
-  var value: CFTypeRef?
-  guard SecItemCopyMatching(q as CFDictionary,&value)==errSecSuccess, let data=value as? Data else{return ""}
-  return String(decoding:data,as:UTF8.self)
- }
- static func save(_ key:String,_ value:String)->Bool {
-  var q=query(key)
-  if value.isEmpty { let code=SecItemDelete(q as CFDictionary);return code==errSecSuccess || code==errSecItemNotFound }
-  let fields:[String:Any]=[kSecValueData as String:Data(value.utf8),kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-  let code=SecItemUpdate(q as CFDictionary,fields as CFDictionary)
-  if code==errSecItemNotFound {q.merge(fields){_,b in b};return SecItemAdd(q as CFDictionary,nil)==errSecSuccess}
-  return code==errSecSuccess
+ func updateUIView(_ view:Screen,context:Context){}
+}
+struct Prism:View{
+ @Environment(\.accessibilityReduceMotion) var still
+ var body:some View{
+  TimelineView(.animation(minimumInterval:1.0/30,paused:still)){ctx in
+   Canvas{gc,size in
+    let phase=ctx.date.timeIntervalSinceReferenceDate*0.55
+    for j in 0..<62{
+     let u=CGFloat(j)/62
+     let y=size.height*(0.26+u*0.39)
+     let swing=CGFloat(sin(phase+Double(u)*4))*size.height*0.19
+     var path=Path()
+     path.move(to:CGPoint(x:-5,y:y+swing))
+     path.addCurve(to:CGPoint(x:size.width+5,y:size.height-y),control1:CGPoint(x:size.width*0.49,y:-swing),control2:CGPoint(x:size.width*0.53,y:size.height+swing))
+     let gradient=Gradient(colors:[.indigo,.purple,rose,.orange])
+     gc.stroke(path,with:.linearGradient(gradient,startPoint:.zero,endPoint:CGPoint(x:size.width,y:0)),lineWidth:j%14==0 ? 2.2:0.58)
+    }
+   }
+  }.allowsHitTesting(false)
  }
 }
-let folder=URL.documentsDirectory
-func destination(_ name:String)->URL {
- let safe=String(name.split(separator:"/").last ?? "download")
- return folder.appendingPathComponent(String(UUID().uuidString.prefix(6))+"-"+safe)
-}
-
-let jade=Color(red:0.025,green:0.61,blue:0.45)
-let violet=Color(red:0.33,green:0.26,blue:0.85)
-extension View {
- func pane(_ radius:CGFloat=25,_ alpha:Double=0.72)->some View{
-  background(.white.opacity(alpha),in:RoundedRectangle(cornerRadius:radius,style:.continuous))
-  .overlay(RoundedRectangle(cornerRadius:radius,style:.continuous).stroke(.white.opacity(0.72),lineWidth:0.8))
-  .shadow(color:.indigo.opacity(0.065),radius:14,y:7)
- }
- func field()->some View{padding(12).background(.gray.opacity(0.075),in:RoundedRectangle(cornerRadius:14)).autocorrectionDisabled().textInputAutocapitalization(.never)}
-}
-@main struct GlassFlow:App {
- @StateObject var m=Model()
- var body:some Scene{WindowGroup{Home(m:m).preferredColorScheme(.light)}}
-}
-struct Home:View {
- @ObservedObject var m:Model
- @State var key=Vault.get("github")
- @State var search=""
- @State var searching=false
- @State var presets=false
- @AppStorage("notify") var notify=false
- @AppStorage("pulse") var pulse=true
+struct Desk:View{
+ @StateObject var s=Studio()
+ @State var picker:PhotosPickerItem?
+ @State var importer=false
+ @State var audio=false
+ @State var exporting=false
+ @State var library=false
+ @State var prompt=""
+ @State var title=""
+ @State var intensity=0.65
+ @State var drag:Double?
+ @State var libraryURLs=[URL]()
+ @Namespace var glass
  @Environment(\.accessibilityReduceMotion) var reduced
- let titles=["İstek","Dosyalar","Geçmiş","Ayarlar"]
- let icons=["paperplane.fill","folder.fill","clock.arrow.circlepath","gearshape.fill"]
  var body:some View{
   ZStack{
-   LinearGradient(colors:[Color(red:0.83,green:0.94,blue:0.92),Color(white:0.95),Color(red:0.92,green:0.91,blue:0.99)],startPoint:.topLeading,endPoint:.bottomTrailing).ignoresSafeArea()
-   RadialGradient(colors:[jade.opacity(0.12),.clear],center:.topLeading,startRadius:0,endRadius:360).ignoresSafeArea()
-   VStack(spacing:11){
-    header
-    VStack(spacing:11){page}.id(m.tab).transition(reveal)
-    navigation
-   }.padding(.horizontal,14).padding(.vertical,6)
-   .animation(motion,value:m.tab)
-   .animation(motion,value:m.working)
-   .animation(motion,value:m.response)
-   .animation(motion,value:m.state)
-   .animation(motion,value:m.parameter)
-   .animation(motion,value:m.panel)
-   .overlay(alignment:.bottom){if confirmed {confirmation.transition(reveal)}}
-  }.tint(jade).buttonStyle(SoftPress()).sensoryFeedback(.selection,trigger:m.tab)
-  .alert("GlassFlow",isPresented:Binding(get:{!m.message.isEmpty},set:{if !$0{m.message=""}})){Button("Tamam"){m.message=""}}message:{Text(m.message)}
-  .task(id:m.completed){
-   guard m.completed>0 else{return}
-   withAnimation(motion){confirmed=true}
-   try? await Task.sleep(for:.seconds(1.8))
-   if !Task.isCancelled{withAnimation(motion){confirmed=false}}
-  }.sensoryFeedback(.success,trigger:m.completed)
-  .sheet(isPresented:$presets){presetList}
-  .onChange(of:m.target.repo){_,_ in m.workflows=[];recent=[]}
-  .onChange(of:m.response){_,_ in search="";searching=false}
- }
- @Namespace private var slide
- @State private var confirmed=false
- private var motion:Animation?{reduced ? nil:.spring(response:0.36,dampingFraction:0.86)}
- private var reveal:AnyTransition{
-  if reduced{return .identity}
-  let enter=AnyTransition.offset(x:0,y:12).combined(with:.scale(scale:0.98)).combined(with:.opacity)
-  return .asymmetric(insertion:enter,removal:.opacity)
- }
- private var confirmation:some View{
-  Label("İndirme tamamlandı",systemImage:"checkmark.circle.fill")
-   .font(.subheadline.bold()).foregroundStyle(.white).padding(.horizontal,18).padding(.vertical,12)
-   .background(jade.gradient,in:Capsule()).shadow(color:jade.opacity(0.24),radius:10,y:5)
-   .padding(.bottom,78).allowsHitTesting(false)
- }
- @ViewBuilder private var page:some View{
-    if m.tab==0 {
-     address
-     if m.working{waiting.transition(reveal)}
-     else if m.response {VStack(spacing:11){result}.transition(reveal)}
-     else {
-      segments(["Parametre","Headers","Body","Auth"],$m.parameter)
-      ScrollView{form.padding(16).id(m.parameter).transition(reveal)}.scrollDismissesKeyboard(.interactively).pane().transition(reveal)
-     }
-    }else{
-     ScrollView{VStack(alignment:.leading,spacing:15){
-      if m.tab==1 {downloads}
-      if m.tab==2 {history}
-      if m.tab==3 {settings}
-     }.frame(maxWidth:.infinity,alignment:.leading).padding(16)}.pane()
-    }
- }
- private var navigation:some View{
-    HStack(spacing:1){
-     ForEach(0..<4,id:\.self){i in
-      Button{
-       if i==1{m.scan()}
-       if i==2 && m.tab != 2 && !m.working {Task{await reload()}}
-       m.tab=i
-      }label:{
-       VStack(spacing:3){Image(systemName:icons[i]).font(.system(size:21)).scaleEffect(!reduced && m.tab==i ? 1.09:1);Text(titles[i]).font(.caption2.bold())}
-       .frame(maxWidth:.infinity).padding(.vertical,7).foregroundStyle(m.tab==i ? violet:Color.black)
-       .background {
-        if m.tab==i {Capsule().fill(violet.opacity(0.12)).matchedGeometryEffect(id:"nav",in:slide)}
-       }
-      }
-     }
-    }.padding(4).glassEffect().padding(.horizontal,4).animation(motion,value:m.tab)
- }
- @State var recent=[Map]()
- func reload()async{
-  do{
-   let repo=m.target.repo
-   let r=try await GH.call(repo+"/actions/runs?per_page=40")
-   guard repo==m.target.repo else{return}
-   guard r.code==200 else{throw Problem("HTTP \(r.code) · "+str(r.object,"message"))}
-   recent=r.object["workflow_runs"] as? [Map] ?? []
-  }catch{m.message=error.localizedDescription}
- }
- var presetList:some View{
-  NavigationStack{
-   List{
-    if m.saved.isEmpty{Text("Yer imi simgesiyle bir derleme kaydet.")}
-    ForEach(m.saved,id:\.self){t in Button{m.prepare(.start);m.target=t;m.inputs="";presets=false}label:{VStack(alignment:.leading){Text(t.repo).bold();Text(t.branch+" · "+t.workflow).font(.caption)}}}
-   }.navigationTitle("Kaydedilenler").toolbar{Button("Kapat"){presets=false}}
-  }.presentationDetents([.medium,.large])
- }
- var header:some View{
-  HStack(spacing:10){
-   Button{presets=true}label:{Image(systemName:"square.3.layers.3d").font(.title3).foregroundStyle(.secondary).frame(width:42,height:42)}.glassEffect()
-   if m.tab==0 && (m.response || m.reply != nil) {
-    HStack(spacing:2){
-     Button("İstek"){if !m.working{m.prepare(m.action)}}.frame(maxWidth:.infinity)
-     Button{m.response=true}label:{HStack(spacing:4){Text("Yanıt");Circle().fill(jade).frame(width:6,height:6)}}.frame(maxWidth:.infinity).padding(.vertical,9).background(.white,in:Capsule())
-    }.font(.subheadline.bold()).padding(4).glassEffect()
-   }else{Text(m.tab==0 ? "Yeni İstek":titles[m.tab]).font(.headline).frame(maxWidth:.infinity)}
-   HStack(spacing:15){
-    Button{m.bookmark()}label:{Image(systemName:m.saved.contains(m.target) ? "bookmark.fill":"bookmark")}
-    Menu{
-     Button("Yeni istek"){m.prepare(.history);m.inputs=""}
-     Button("Kaydedilenler"){presets=true}
-     Button("İstek yolunu kopyala"){UIPasteboard.general.string="https://api.github.com/repos/"+m.path}
-     if m.tracking{Button("Takibi durdur"){m.stop()}}
-    }label:{Image(systemName:"ellipsis").frame(height:38)}
-   }.padding(.horizontal,13).foregroundStyle(violet).glassEffect()
+   Color(red:0.042,green:0.035,blue:0.075).ignoresSafeArea()
+   RadialGradient(colors:[(s.score.map{tones[$0.look]} ?? rose).opacity(0.24),.clear],center:.topTrailing,startRadius:5,endRadius:430).ignoresSafeArea()
+   VStack(spacing:10){
+    top
+    if let score=s.score {workspace(score)}else{welcome}
+   }.padding(.horizontal,14).padding(.bottom,6).disabled(!s.job.isEmpty)
+   if !s.job.isEmpty {busy.transition(.scale.combined(with:.opacity))}
+  }.tint(rose)
+  .animation(reduced ? nil:.snappy,value:s.tool)
+  .animation(reduced ? nil:.smooth,value:s.job)
+  .sensoryFeedback(.selection,trigger:s.tool)
+  .onChange(of:picker){_,item in
+   guard let item else{return}
+   s.start("İçe aktarılıyor"){
+    guard let movie=try await item.loadTransferable(type:Movie.self) else{throw Issue("Video alınamadı.")}
+    try await s.load(movie.url)
+   };picker=nil
   }
+  .fileImporter(isPresented:$importer,allowedContentTypes:audio ? [.audio]:[.movie]){result in
+   let music=audio
+   s.start("İçe aktarılıyor"){
+    let url=try result.get()
+    let local=try await Task.detached{try copyIn(url)}.value
+    if music{try await s.music(local)}else{try await s.load(local)}
+   }
+  }
+  .translationTask(s.translation){session in await s.translate(session)}
+  .alert("AnimeFlow",isPresented:Binding(get:{!s.message.isEmpty},set:{if !$0{s.message=""}})){Button("Tamam"){s.message=""}}message:{Text(s.message)}
+  .sheet(isPresented:$exporting){exportPanel.presentationDetents([.height(320)]).presentationDragIndicator(.visible)}
+  .sheet(isPresented:$library){exports}
+  .sheet(isPresented:Binding(get:{s.output != nil},set:{if !$0{s.output=nil}})){if let url=s.output{finished(url)}}
  }
- var address:some View{
-  HStack(spacing:7){
+ var top:some View{
+  HStack{
    Menu{
-    ForEach(Action.allCases,id:\.rawValue){a in Button(a.rawValue){m.prepare(a)}}
-   }label:{HStack(spacing:4){Text(m.action.post ? "POST":"GET").font(.system(.caption,design:.monospaced).bold());Image(systemName:"chevron.down").font(.caption2)}.padding(11).foregroundStyle(m.action.post ? Color.blue:jade).background((m.action.post ? Color.blue:jade).opacity(0.12),in:Capsule())}.disabled(m.working)
-   if m.response {
-    ScrollView(.horizontal,showsIndicators:false){Text("api.github.com/repos/"+m.path).font(.system(.caption,design:.monospaced)).lineLimit(1)}
-   }else{
-    TextField("sahip/depo",text:$m.target.repo).font(.system(.subheadline,design:.monospaced).weight(.semibold)).autocorrectionDisabled().textInputAutocapitalization(.never)
-   }
-   Button{
-    if m.working{m.stop();if m.reply==nil{m.response=false}}
-    else if m.response && m.action == .start {m.prepare(.start)}
-    else{m.send()}
-   }label:{Image(systemName:m.working ? "stop.circle":m.response && m.action == .start ? "pencil":"paperplane.fill").foregroundStyle(.white).frame(width:39,height:39).background(jade.gradient,in:Circle()).shadow(color:jade.opacity(0.34),radius:7,y:3)}
-  }.padding(5).glassEffect()
- }
- func segments(_ labels:[String],_ selected:Binding<Int>)->some View{
-  HStack(spacing:0){
-   ForEach(labels.indices,id:\.self){i in
-    Button{withAnimation(motion){selected.wrappedValue=i}}label:{
-     Text(labels[i]).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.78).frame(maxWidth:.infinity).padding(.vertical,7).foregroundStyle(selected.wrappedValue==i ? Color.black:Color.secondary)
-     .background{if selected.wrappedValue==i {Capsule().fill(.white).matchedGeometryEffect(id:labels[0],in:slide)}}.shadow(color:.black.opacity(selected.wrappedValue==i ? 0.08:0),radius:3,y:2)
-    }
-   }
-  }.padding(3).background(.gray.opacity(0.11),in:Capsule()).overlay(Capsule().stroke(.gray.opacity(0.19)))
- }
- @ViewBuilder var form:some View{
-  VStack(alignment:.leading,spacing:12){
-   if m.parameter==0{
-    Text(m.action.rawValue).font(.title3.bold())
-    Text("GitHub Actions · "+m.target.repo).font(.subheadline).foregroundStyle(.secondary)
-    if m.action == .start{
-     TextField("Dal veya etiket",text:$m.target.branch).field()
-     HStack{
-      TextField("workflow.yml",text:$m.target.workflow).field()
-      Button{Task{await m.discover()}}label:{Image(systemName:"arrow.clockwise.circle.fill").font(.title).foregroundStyle(jade)}
-     }
-     if !m.workflows.isEmpty{
-      Menu("Workflow seç"){ForEach(m.workflows,id:\.self){file in Button(file){m.target.workflow=file}}}.foregroundStyle(jade)
-     }
-     Text("Elle başlatılabilen bir workflow seç. Gerekli inputs değerlerini Body’ye gir.").font(.caption).foregroundStyle(.secondary)
-    }else if m.action != .history{
-     TextField("Çalışma ID’si",text:$m.target.run).keyboardType(.numberPad).field()
-    }
-    HStack{
-     Button("Yapıştır",systemImage:"doc.on.clipboard"){paste()}.padding(9).background(jade.opacity(0.13),in:Capsule())
-     Button("Geçmiş",systemImage:"clock"){m.tab=2;Task{await reload()}}.padding(9).background(jade.opacity(0.13),in:Capsule())
-    }.foregroundStyle(jade).font(.subheadline.bold())
-    Text("HIZLI İŞLEMLER").font(.caption.monospaced()).tracking(1.4).foregroundStyle(.secondary).padding(.top,8)
-    LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:10){
-     ForEach(Action.allCases,id:\.rawValue){a in tile(a)}
-    }
-   }else if m.parameter==1{
-    Text("Headers").font(.headline)
-    Text("Accept: application/vnd.github+json\nX-GitHub-Api-Version: 2026-03-10\nAuthorization: "+(Vault.get("github").isEmpty ? "—":"Bearer ••••••")).font(.caption.monospaced()).textSelection(.enabled)
-   }else if m.parameter==2{
-    Text("Workflow inputs").font(.headline)
-    if m.action == .start{
-     Text("ref = "+m.target.branch).font(.caption.monospaced())
-     TextEditor(text:$m.inputs).font(.body.monospaced()).frame(minHeight:165).scrollContentBackground(.hidden).field()
-     Text("JSON örneği  {\"configuration\":\"Release\"}").font(.caption)
-    }else{Text("GET isteğinde gövde yok.")}
-   }else{auth}
-  }.frame(maxWidth:.infinity,alignment:.leading)
- }
- func tile(_ a:Action)->some View{
-  let c=a.post ? Color.blue:jade
-  return Button{m.prepare(a);if a.post{Task{await m.discover()}}}label:{
-   VStack(alignment:.leading,spacing:6){
-    HStack{Image(systemName:a.icon).font(.title3);Spacer();Text(a.post ? "POST":"GET").font(.caption2.monospaced().bold()).padding(4).background(c.opacity(0.13),in:Capsule())}.foregroundStyle(c)
-    Text(a.rawValue).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.73)
-    Text(a.post ? "Workflow · JSON":a == .files ? "IPA · ZIP":a == .status ? "Jobs · Live":"Actions · Runs").font(.caption.monospaced()).foregroundStyle(.secondary)
-   }.padding(12).background(c.opacity(0.075),in:RoundedRectangle(cornerRadius:15)).overlay(RoundedRectangle(cornerRadius:15).stroke(c.opacity(m.action==a ? 0.7:0.19)))
+    PhotosPicker(selection:$picker,matching:.videos){Label("Fotoğraflar",systemImage:"photo.stack")}
+    Button("Dosyalardan video"){audio=false;importer=true}
+    Button("Dışa aktarılanlar"){openLibrary()}
+   }label:{Image(systemName:"square.stack.3d.up").frame(width:42,height:42)}.glassEffect()
+   Spacer()
+   HStack(spacing:0){Text("Anime");Text("Flow").foregroundStyle(rose)}.font(.system(size:20,weight:.black,design:.rounded)).tracking(-1)
+   Spacer()
+   if s.score != nil{
+    Button{if let old=s.history.popLast(){s.score=old;s.refresh()}}label:{Image(systemName:"arrow.uturn.backward").frame(width:38,height:38)}.disabled(s.history.isEmpty).glassEffect()
+    Button{s.pause();exporting=true}label:{Image(systemName:"square.and.arrow.up").frame(width:42,height:42)}.glassEffect(.regular.tint(rose).interactive())
+   }else{Button{openLibrary()}label:{Image(systemName:"film.stack").frame(width:42,height:42)}.glassEffect()}
   }
  }
- func paste(){
-  guard let value=UIPasteboard.general.string?.trimmingCharacters(in:.whitespacesAndNewlines) else{return}
-  if let url=URL(string:value),url.host=="github.com"{
-   let parts=url.path.split(separator:"/");guard parts.count>=2 else{return}
-   m.target.repo=parts.prefix(2).joined(separator:"/")
-   if parts.count>=5 && parts[3]=="runs"{m.prepare(.status);m.target.run=String(parts[4])}
-  }else if UInt64(value) != nil{m.prepare(.status);m.target.run=value}
-  else if value.split(separator:"/").count==2{m.target.repo=value}
-  else{m.message="GitHub depo veya çalışma bağlantısı yapıştır."}
- }
-
- var waiting:some View{
-  TimelineView(.periodic(from:m.since,by:0.08)){ctx in
-   let t=max(0,ctx.date.timeIntervalSince(m.since))
-   VStack(spacing:12){
-    ZStack{
-     ForEach(0..<3,id:\.self){i in
-      let p=reduced ? Double(i)/3:(t*0.49+Double(i)/3).truncatingRemainder(dividingBy:1)
-      Circle().stroke(jade.opacity(0.45*(1-p)),lineWidth:1.2).frame(width:70+p*100,height:70+p*100)
-     }
-     Image(systemName:m.transfer ? "arrow.down":"paperplane.fill").offset(y:reduced ? 0:3*sin(t*4)).font(.title2).foregroundStyle(.white).frame(width:60,height:60).background(jade.gradient,in:Circle()).shadow(color:jade.opacity(0.4),radius:14)
-    }.frame(height:175)
-    Text(m.transfer ? "Dosya indiriliyor…":"Yanıt bekleniyor…").font(.headline)
-    Text("\(Int(t*1000)) ms").font(.title3.monospaced().bold()).foregroundStyle(jade)
-    Text("api.github.com").font(.caption.monospaced()).foregroundStyle(.secondary)
-    Button("İptal",systemImage:"xmark"){m.stop();if m.reply==nil{m.response=false}}.padding(10).background(.gray.opacity(0.13),in:Capsule())
-   }.frame(maxWidth:.infinity,maxHeight:.infinity).pane()
-  }
- }
- @ViewBuilder var result:some View{
-  if let r=m.reply{
-   let ok=(200..<300).contains(r.code)
-   let color=ok ? jade:Color.red
-   VStack(alignment:.leading,spacing:9){
-    HStack{
-     Text("\(r.code)").font(.system(size:36,weight:.bold,design:.rounded)).foregroundStyle(color)
-     VStack(alignment:.leading){
-      Text(HTTPURLResponse.localizedString(forStatusCode:r.code).uppercased()).font(.subheadline.bold())
-      Label(ok ? "Başarılı":"Hata",systemImage:ok ? "checkmark.circle.fill":"exclamationmark.circle.fill").foregroundStyle(color).font(.caption.bold())
-     }
-     Spacer()
-     if m.tracking{ProgressView()}
+ var welcome:some View{
+  VStack(spacing:16){
+   Spacer()
+   ZStack{
+    Prism().frame(maxHeight:270)
+    VStack(spacing:8){
+     Image(systemName:"play.fill").font(.system(size:34)).frame(width:94,height:94).glassEffect(.regular.tint(rose.opacity(0.3)),in:.circle)
+     Text("ANIMEFLOW   /   STUDIO").font(.caption2.monospaced().bold()).tracking(2)
     }
-    HStack{
-     badge("clock",String(r.elapsed)+" ms")
-     badge("arrow.down.circle",ByteCountFormatter.string(fromByteCount:Int64(r.bytes),countStyle:.file))
-     badge("doc.text","JSON")
+   }
+   VStack(alignment:.leading,spacing:12){
+    Text("Sen seç.\nSahne aksın.").font(.system(size:48,weight:.black,design:.rounded)).tracking(-2).lineSpacing(-6)
+    Text("Videonu içe aktar. Sahneleri bul, ritme uydur ve dikey bir kısa film oluştur.").foregroundStyle(.secondary).font(.subheadline)
+   }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,10)
+   Spacer()
+   GlassEffectContainer(spacing:12){
+    HStack(spacing:12){
+     PhotosPicker(selection:$picker,matching:.videos){Label("Video seç",systemImage:"plus").font(.headline).frame(maxWidth:.infinity).frame(height:60)}.glassEffect(.regular.tint(rose).interactive())
+     Button{audio=false;importer=true}label:{Image(systemName:"folder").font(.title3).frame(width:60,height:60)}.glassEffect(.regular.interactive())
     }
-   }.padding(14).pane(22,0.55)
-   segments(["Durum","Body","Headers","Süre"],$m.panel)
+   }
+   Text("9:16     •     1080P / 4K     •     30 FPS").tracking(1.8).font(.caption2.monospaced()).foregroundStyle(.secondary)
+  }.padding(.bottom,14)
+ }
+ func workspace(_ score:Score)->some View{
+  VStack(spacing:9){
+   ZStack(alignment:.bottom){
+    PlayerSurface(player:s.player).aspectRatio(CGFloat(9)/16,contentMode:.fit).background(.black).clipShape(RoundedRectangle(cornerRadius:21)).overlay(RoundedRectangle(cornerRadius:21).stroke(.white.opacity(0.15)))
+     .onTapGesture{s.play()}
+    HStack(spacing:16){
+     Button{s.select(max(0,s.selected-1))}label:{Image(systemName:"backward.end.fill")}
+     Button{s.play()}label:{Image(systemName:s.playing ? "pause.fill":"play.fill").contentTransition(.symbolEffect(.replace))}
+     Button{s.select(min(score.shots.count-1,s.selected+1))}label:{Image(systemName:"forward.end.fill")}
+    }.font(.subheadline).padding(.horizontal,16).frame(height:38).glassEffect().padding(.bottom,9)
+   }.frame(maxWidth:.infinity,maxHeight:.infinity)
+   HStack{
+    Text(stamp(drag ?? s.position))
+    Slider(value:Binding(get:{drag ?? min(s.position,max(0.01,score.total))},set:{drag=$0}),in:0...max(0.01,score.total)){moving in
+     if moving{s.pause()}else if let value=drag{s.seek(value);drag=nil}
+    }
+    Text(stamp(score.total)).foregroundStyle(.secondary)
+   }.font(.caption.monospacedDigit())
+   timeline(score)
    ScrollView{
-    VStack(alignment:.leading,spacing:12){
-     if m.panel==0{details}
-     else if m.panel==3{
-      Text("Son istek").font(.headline)
-      Text("\(r.elapsed) ms").font(.title.monospaced()).foregroundStyle(jade)
-      Text("Aktif derlemeler uygulama açıkken 12 saniyede bir yenilenir.")
-     }else{
-      let payload=m.panel==1 ? m.raw:r.headers
-      HStack{
-       Text(m.panel==1 ? "APPLICATION/JSON":"HEADERS").font(.caption.monospaced()).foregroundStyle(.secondary)
-       Spacer()
-       Button{searching.toggle();search=""}label:{Image(systemName:"magnifyingglass")}
-       Button{UIPasteboard.general.string=payload}label:{Image(systemName:"doc.on.doc")}
-       ShareLink(item:payload){Image(systemName:"square.and.arrow.up")}
+    panel(score).padding(12).frame(maxWidth:.infinity,alignment:.leading).id(s.tool).transition(.opacity.combined(with:.offset(x:8,y:0)))
+   }.frame(height:126).glassEffect(.regular,in:.rect(cornerRadius:24))
+   ScrollViewReader{reader in
+    ScrollView(.horizontal,showsIndicators:false){
+     HStack(spacing:2){
+      ForEach(tools.indices,id:\.self){i in
+       Button{s.tool=i;withAnimation{reader.scrollTo(i,anchor:.center)}}label:{
+        VStack(spacing:4){Image(systemName:glyphs[i]).font(.system(size:17));Text(tools[i]).font(.caption2.bold())}.foregroundStyle(s.tool==i ? Color.white:Color.secondary).frame(width:58,height:50)
+        .background{if i==s.tool{Capsule().fill(rose.opacity(0.56)).matchedGeometryEffect(id:"tool",in:glass)}}
+       }.id(i)
       }
-      if searching{TextField("Ara",text:$search).field()}
-      Divider()
-      Text(search.isEmpty ? payload:payload.components(separatedBy:"\n").filter{$0.localizedCaseInsensitiveContains(search)}.joined(separator:"\n")).font(.system(size:12,design:.monospaced)).textSelection(.enabled)
-     }
-    }.frame(maxWidth:.infinity,alignment:.leading).padding(14).id(m.panel).transition(reveal)
-   }.pane()
-  }else{Spacer()}
- }
- func badge(_ icon:String,_ value:String)->some View{
-  Label(value,systemImage:icon).font(.caption2.monospaced()).foregroundStyle(.secondary).padding(6).background(.gray.opacity(0.09),in:Capsule())
- }
- @ViewBuilder var details:some View{
-  if m.action == .history && m.reply?.code==200 {rows(m.runs)}
-  else {
-   if !m.state.isEmpty {
-    HStack(spacing:8){
-     Image(systemName:m.state=="success" ? "checkmark.circle.fill":m.state=="failure" ? "xmark.circle.fill":"clock.fill")
-      .foregroundStyle(m.state=="success" ? jade:m.state=="failure" ? Color.red:violet)
-      .contentTransition(reduced ? .identity : .symbolEffect(.replace))
-     Text(m.state).font(.headline).foregroundStyle(["failure","cancelled","timed_out"].contains(m.state) ? Color.red:Color.primary).id(m.state).transition(reveal)
-    }
+     }.padding(4)
+    }.glassEffect()
    }
-   if m.tracking {Button("Takibi durdur"){m.stop()}.foregroundStyle(.secondary)}
-   if m.action == .status || m.action == .start {
-    ForEach(m.jobs.indices,id:\.self){i in
-     let job=m.jobs[i]
-     Text(str(job,"name")).font(.subheadline.bold())
-     ForEach((job["steps"] as? [Map] ?? []).indices,id:\.self){j in
-      let step=(job["steps"] as? [Map] ?? [])[j]
-      let status=str(step,"conclusion").isEmpty ? str(step,"status"):str(step,"conclusion")
-      Label(str(step,"name"),systemImage:status=="success" ? "checkmark.circle.fill":status=="failure" ? "xmark.circle.fill":"clock").font(.caption).foregroundStyle(status=="success" ? jade:status=="failure" ? Color.red:Color.secondary)
+  }
+ }
+ func timeline(_ score:Score)->some View{
+  ScrollViewReader{reader in
+   ScrollView(.horizontal,showsIndicators:false){
+    HStack(spacing:3){
+     ForEach(Array(score.shots.enumerated()),id:\.element.id){i,shot in
+      Button{s.select(i)}label:{
+       VStack(spacing:3){
+        ZStack(alignment:.bottomLeading){
+         if let image=shot.image{Image(uiImage:image).resizable().scaledToFill().frame(width:max(54,shot.duration*30),height:39).clipped()}
+         Text(String(format:" %.1fs ",shot.duration)).font(.caption2.monospacedDigit()).background(.black.opacity(0.55),in:Capsule()).padding(3)
+        }.clipShape(RoundedRectangle(cornerRadius:8)).overlay(RoundedRectangle(cornerRadius:8).stroke(i==s.selected ? rose:.clear,lineWidth:2))
+        Capsule().fill(shot.title.isEmpty ? .white.opacity(0.1):.yellow).frame(height:5)
+        Capsule().fill(score.music == nil ? .white.opacity(0.1):ice).frame(height:5)
+       }.frame(width:max(54,shot.duration*30)).padding(1)
+      }.id(i)
      }
     }
-   }
-   if !m.artifacts.isEmpty{Text("Derleme dosyaları").bold()}
-   if m.action == .files && m.artifacts.isEmpty && m.reply?.code==200 {Text("Bu çalışmada dosya bulunamadı.")}
-   ForEach(m.artifacts.indices,id:\.self){i in
-    let a=m.artifacts[i]
-    let expired=a["expired"] as? Bool ?? false
-    Button{m.get(a)}label:{
-     HStack{
-      Image(systemName:"shippingbox.fill")
-      VStack(alignment:.leading){Text(str(a,"name")).bold();Text(expired ? "Süresi doldu":ByteCountFormatter.string(fromByteCount:(a["size_in_bytes"] as? NSNumber)?.int64Value ?? 0,countStyle:.file)).font(.caption)}
-      Spacer();Image(systemName:"arrow.down.circle.fill").font(.title2)
-     }.padding(12).background(jade.opacity(0.1),in:RoundedRectangle(cornerRadius:15))
-    }.disabled(expired)
-   }
-   if m.state=="success" && m.artifacts.isEmpty && !m.tracking{Text("Bu çalışma indirilebilir dosya yayımlamadı.").font(.caption)}
+   }.frame(height:62).onChange(of:s.selected){_,i in withAnimation{reader.scrollTo(i,anchor:.center)}}
   }
  }
- @ViewBuilder func rows(_ list:[Map])->some View{
-  if list.isEmpty{Text("Çalışma bulunamadı.").foregroundStyle(.secondary)}
-  ForEach(list.indices,id:\.self){i in
-   let row=list[i]
-   let status=str(row,"conclusion").isEmpty ? str(row,"status"):str(row,"conclusion")
-   HStack{
-    Button{m.choose(str(row,"id"),.status)}label:{
-     VStack(alignment:.leading,spacing:4){
-      Text(str(row,"name")+" #"+str(row,"run_number")).font(.subheadline.bold())
-      Text(str(row,"head_branch")).lineLimit(1).font(.caption.monospaced()).foregroundStyle(.secondary)
-      Text(status).font(.caption.bold()).foregroundStyle(status=="success" ? jade:status=="failure" ? Color.red:Color.orange)
-     }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-    }
-    Button{m.choose(str(row,"id"),.files)}label:{Image(systemName:"arrow.down.circle").font(.title2).foregroundStyle(violet).frame(width:44,height:44)}
-   }
-   Divider()
-  }
- }
- var history:some View{
-  VStack(alignment:.leading,spacing:12){
-   HStack{Text(m.target.repo).bold();Spacer();Button{Task{await reload()}}label:{Image(systemName:"arrow.clockwise").foregroundStyle(jade)}}
-   rows(recent)
-  }
- }
- @ViewBuilder var downloads:some View{
-  if m.files.isEmpty{ContentUnavailableView("Henüz dosya yok",systemImage:"tray",description:Text("Geçmişten bir çalışma seç ve indirme düğmesine dokun."))}
-  ForEach(m.files,id:\.self){url in
-   HStack{
-    Image(systemName:url.pathExtension.lowercased()=="ipa" ? "app.fill":"doc.zipper").foregroundStyle(jade).font(.title2)
-    VStack(alignment:.leading){
-     Text(String(url.lastPathComponent.dropFirst(7))).bold()
-     Text(ByteCountFormatter.string(fromByteCount:Int64((try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0),countStyle:.file)).font(.caption)
-    }
-    Spacer()
-    ShareLink(item:url){Image(systemName:"square.and.arrow.up").foregroundStyle(violet).font(.title3)}
-    Menu{Button("Sil",role:.destructive){do{try FileManager.default.removeItem(at:url);m.scan()}catch{m.message=error.localizedDescription}}}label:{Image(systemName:"ellipsis").frame(width:32,height:38)}
-   };Divider()
-  }
-  Text("IPA’yı ESign’a göndermek için paylaş simgesini kullan. IPA bulunmazsa ZIP saklanır.").font(.caption).foregroundStyle(.secondary)
- }
- var auth:some View{
-  VStack(alignment:.leading,spacing:12){
-   Label("GitHub",systemImage:"key.fill").font(.headline)
-   SecureField("GitHub token",text:$key).field()
-   Button("Anahtar Zinciri’ne kaydet"){
-    m.message=Vault.save("github",key.trimmingCharacters(in:.whitespacesAndNewlines)) ? "Kaydedildi.":"Anahtar Zinciri’ne erişilemedi."
-   }.foregroundStyle(jade).bold()
-   Text("Actions okuma izniyle durum ve dosyalara erişebilirsin. Derleme başlatmak için yazma izni gerekir. Anahtarı silmek için alanı boş kaydet.").font(.footnote).foregroundStyle(.secondary)
-  }
- }
- var settings:some View{
-  VStack(alignment:.leading,spacing:18){
-   auth
-   Divider()
-   Toggle("Canlı Etkinlik",isOn:$pulse)
-   Toggle("Sonuç bildirimleri",isOn:$notify).onChange(of:notify){_,v in if v{Task{notify=(try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) ?? false}}}
-   Text("Takip uygulama açıkken çalışır. Takibi durdurmak GitHub çalışmasını iptal etmez.").font(.caption).foregroundStyle(.secondary)
-   Divider()
-   Text("GlassFlow 1.2").font(.caption.monospaced())
-  }
- }
-}
 
-struct SoftPress:ButtonStyle{
- @Environment(\.accessibilityReduceMotion) var reduced
- func makeBody(configuration:Configuration)->some View{
-  configuration.label
-   .scaleEffect(configuration.isPressed && !reduced ? 0.956:1)
-   .opacity(configuration.isPressed ? 0.78:1)
-   .animation(reduced ? nil:.spring(response:0.23,dampingFraction:0.76),value:configuration.isPressed)
+ @ViewBuilder func panel(_ score:Score)->some View{
+  switch s.tool{
+  case 0:
+   VStack(spacing:9){
+    Picker("Süre",selection:$s.seconds){ForEach([15,30,45,60],id:\.self){n in Text("\(n) sn").tag(Double(n))}}.pickerStyle(.segmented)
+    HStack{
+     Button("Otomatik Kurgu"){s.variant=0;s.auto(score.look)}.buttonStyle(.glassProminent)
+     Button("Alternatif \(s.variant+1)"){s.variant+=1;s.auto(score.look)}.buttonStyle(.glass)
+    }.font(.subheadline)
+   }
+  case 1:
+   ScrollView(.horizontal,showsIndicators:false){
+    HStack{
+     ForEach(looks.indices,id:\.self){i in
+      Button{s.edit{$0.look=i;$0.fx=Set(defaultsFX[i])}}label:{
+       ZStack(alignment:.bottomLeading){
+        if let img=s.current?.image{Image(uiImage:img).resizable().scaledToFill().frame(width:90,height:95).clipped().saturation(i==4 ? 0:1)}
+        LinearGradient(colors:[tones[i].opacity(0.32),.black.opacity(0.82)],startPoint:.top,endPoint:.bottom)
+        Text(looks[i]).font(.caption.bold()).padding(7)
+       }.frame(width:90,height:95).clipShape(RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(score.look==i ? rose:.clear,lineWidth:2))
+      }
+     }
+    }.padding(2)
+   }
+  case 2:
+   VStack{
+    ScrollView(.horizontal,showsIndicators:false){HStack{
+     ForEach(effects.indices,id:\.self){i in
+      Button{ s.edit{if $0.fx.contains(i){$0.fx.remove(i)}else{$0.fx.insert(i)}} }label:{
+       Text(effects[i]).font(.caption.bold()).padding(11).background(score.fx.contains(i) ? rose.opacity(0.75):Color.white.opacity(0.08),in:Capsule())
+      }
+     }
+    }}
+    HStack{Text("Yoğunluk").font(.caption);Slider(value:$intensity,in:0...1){moving in if !moving{s.edit{$0.strength=intensity}}}}.onAppear{intensity=score.strength}
+   }
+  case 3:clip(score)
+  case 4:
+   VStack(alignment:.leading){
+    HStack{
+     Button("Müzik ekle"){audio=true;importer=true}.buttonStyle(.glass)
+     if score.music != nil{
+      Button("Ritme kes"){s.auto(score.look)}.buttonStyle(.glassProminent)
+      Button{ s.edit{$0.music=nil;$0.beats=[];$0.original=1} }label:{Image(systemName:"trash")}
+     }
+    }
+    HStack{Text("Video");Button("−"){s.edit{$0.original=max(0,$0.original-0.1)}};Text("\(Int(score.original*100))%");Button("+"){s.edit{$0.original=min(1,$0.original+0.1)}};Spacer();Text("Müzik");Button("−"){s.edit{$0.backing=max(0,$0.backing-0.1)}};Text("\(Int(score.backing*100))%");Button("+"){s.edit{$0.backing=min(1,$0.backing+0.1)}}}.font(.caption.bold()).buttonStyle(.glass)
+   }
+  case 5:
+   VStack{
+    HStack{
+     Picker("Dil",selection:$s.locale){Text("JP").tag("ja-JP");Text("EN").tag("en-US");Text("TR").tag("tr-TR")}
+     Button("Yazıya dök"){s.subtitles()}.buttonStyle(.glass)
+     Button("Türkçe"){s.translation=TranslationSession.Configuration(source:Locale.Language(identifier:s.locale),target:Locale.Language(identifier:"tr"))}.disabled(s.locale=="tr-TR").buttonStyle(.glass)
+    }.font(.caption)
+    HStack{
+     TextField("Klip altyazısı",text:$title).textFieldStyle(.roundedBorder)
+     Button("Uygula"){s.edit{$0.shots[s.selected].title=title}}
+    }.onChange(of:s.current?.title,initial:true){_,v in title=v ?? ""}
+   }
+  default:
+   VStack(alignment:.leading,spacing:8){
+    Text(s.chat.last ?? "").font(.caption).foregroundStyle(.secondary)
+    HStack{
+     TextField("Sinema yap ve yavaşlat",text:$prompt).textFieldStyle(.roundedBorder)
+     Button{s.ask(prompt);prompt=""}label:{Image(systemName:"arrow.up").frame(width:32,height:32)}.disabled(prompt.isEmpty).glassEffect(.regular.tint(rose))
+    }
+   }
+  }
+ }
+ @ViewBuilder func clip(_ score:Score)->some View{
+  if let shot=s.current{
+   let i=s.selected
+   ScrollView(.horizontal,showsIndicators:false){
+    HStack{
+     Button("←"){s.edit{$0.shots.swapAt(i,i-1)};s.select(i-1)}.disabled(i==0)
+     Button("→"){s.edit{$0.shots.swapAt(i,i+1)};s.select(i+1)}.disabled(i+1>=score.shots.count)
+     Button("Sil"){s.edit{$0.shots.remove(at:i)}}.disabled(score.shots.count<2)
+     Button("Kopyala"){var copy=shot;copy.id=UUID();s.edit{$0.shots.insert(copy,at:i+1)}}
+     Button(s.reference==nil ? "Benzer sahneler":"Eşleşmeyi kaldır"){s.reference=s.reference==nil ? shot.start:nil;s.auto(score.look)}
+    }.buttonStyle(.glass).font(.caption)
+   }
+   ScrollView(.horizontal,showsIndicators:false){HStack{
+    Menu(String(format:"%.2f×",shot.rate)){ForEach([0.5,0.75,1,1.25,1.5,2],id:\.self){v in Button(String(format:"%.2f×",v)){s.edit{$0.shots[i].rate=v}}}}
+    Button("Kısalt"){s.edit{$0.shots[i].length=max(0.18,shot.length-0.25)}}
+    Button("Uzat"){s.edit{$0.shots[i].length=min(s.length-shot.start,shot.length+0.25)}}
+    Button("Sol"){s.edit{$0.shots[i].focus=max(0,shot.focus-0.1);$0.shots[i].pan=max(0,shot.pan-0.1)}}
+    Button("Sağ"){s.edit{$0.shots[i].focus=min(1,shot.focus+0.1);$0.shots[i].pan=min(1,shot.pan+0.1)}}
+   }.font(.caption).buttonStyle(.glass)}
+  }
+ }
+ var busy:some View{
+  ZStack{
+   Color.black.opacity(0.52).ignoresSafeArea()
+   VStack(spacing:18){
+    Image(systemName:"sparkles").font(.title).symbolEffect(.pulse)
+    Text(s.job).bold()
+    if s.progress>0{ProgressView(value:min(1,s.progress));Text("\(Int(s.progress*100))%").monospacedDigit()}else{ProgressView()}
+    if s.translation==nil{
+     Button("Vazgeç"){s.work?.cancel();s.exporter?.cancelExport()}.buttonStyle(.glass)
+    }
+   }.padding(26).frame(width:266).glassEffect(.regular,in:.rect(cornerRadius:32))
+  }
+ }
+ var exportPanel:some View{
+  VStack(alignment:.leading,spacing:20){
+   Text("Dışa aktar").font(.largeTitle.bold())
+   Text("MP4   /   9:16   /   30 FPS   /   "+stamp(s.total)).font(.caption.monospaced())
+   ForEach([1080,2160],id:\.self){w in
+    Button{exporting=false;s.export(w)}label:{
+     HStack{Text(w==1080 ? "Full HD":"4K UHD").bold();Spacer();Text("\(w) × \(w*16/9)");Image(systemName:"arrow.up.right")}.padding(14)
+    }.glassEffect(.regular.tint(w==1080 ? rose:.indigo))
+   }
+  }.padding(24)
+ }
+ func openLibrary(){
+  libraryURLs=((try? FileManager.default.contentsOfDirectory(at:URL.documentsDirectory,includingPropertiesForKeys:nil)) ?? []).filter{$0.pathExtension=="mp4"}
+  library=true
+ }
+ var exports:some View{
+  NavigationStack{
+   List(libraryURLs,id:\.self){url in ShareLink(item:url){Label(url.lastPathComponent,systemImage:"square.and.arrow.up")}}
+   .navigationTitle("Videolar").toolbar{Button("Kapat"){library=false}}
+   .overlay{if libraryURLs.isEmpty{ContentUnavailableView("Henüz video yok",systemImage:"film")}}
+  }
+ }
+ func finished(_ url:URL)->some View{
+  VStack(spacing:24){
+   Image(systemName:"checkmark.circle.fill").font(.largeTitle).foregroundStyle(.mint)
+   Text("Edit hazır").font(.largeTitle.bold())
+   ShareLink(item:url){Label("Kaydet veya paylaş",systemImage:"square.and.arrow.up").padding()}.buttonStyle(.glassProminent)
+   Button("Stüdyoya dön"){s.output=nil}
+  }.presentationDetents([.medium])
  }
 }

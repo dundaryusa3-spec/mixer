@@ -1,8 +1,8 @@
-name: GlassFlow iPhone IPA
+name: AnimeFlow iPhone IPA
 
 on:
   push:
-    branches: ['ios-glassflow-expo']
+    branches: ['ios-animeflow-expo']
   workflow_dispatch: {}
 
 defaults:
@@ -11,15 +11,15 @@ defaults:
 
 jobs:
   iphone:
-    name: GlassFlow arm64 IPA for ESign
+    name: AnimeFlow arm64 IPA for ESign
     runs_on: macos-medium
     image: macos-tahoe-26.5-xcode-26.6
     steps:
       - uses: eas/checkout
-      - name: Build and package GlassFlow
+      - name: Build and package AnimeFlow
         run: bash build.sh
       - uses: eas/upload_artifact
         with:
           type: other
-          name: GlassFlow
-          path: GlassFlow.ipa
+          name: AnimeFlow
+          path: AnimeFlow.ipa
