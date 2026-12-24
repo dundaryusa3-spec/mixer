@@ -26,85 +26,357 @@ func destination(_ name:String)->URL {
  let safe=String(name.split(separator:"/").last ?? "download")
  return folder.appendingPathComponent(String(UUID().uuidString.prefix(6))+"-"+safe)
 }
-@MainActor final class Desk: ObservableObject {
- @Published var tab=0
- @Published var files:[URL]=[]
- @Published var message=""
- @Published var target: URL?
- @Published var transfers=0
- func scan() {
-  let key=URLResourceKey.contentModificationDateKey
-  func date(_ u:URL)->Date { (try? u.resourceValues(forKeys:[key]).contentModificationDate) ?? .distantPast }
-  files=((try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:[key],options:.skipsHiddenFiles)) ?? []).sorted{date($0)>date($1)}
+
+let jade=Color(red:0.025,green:0.61,blue:0.45)
+let violet=Color(red:0.33,green:0.26,blue:0.85)
+extension View {
+ func pane(_ radius:CGFloat=25,_ alpha:Double=0.72)->some View{
+  background(.white.opacity(alpha),in:RoundedRectangle(cornerRadius:radius,style:.continuous))
+  .overlay(RoundedRectangle(cornerRadius:radius,style:.continuous).stroke(.white.opacity(0.72),lineWidth:0.8))
+  .shadow(color:.indigo.opacity(0.065),radius:14,y:7)
  }
- func open(_ url:URL){ target=url; tab=0 }
+ func field()->some View{padding(12).background(.gray.opacity(0.075),in:RoundedRectangle(cornerRadius:14)).autocorrectionDisabled().textInputAutocapitalization(.never)}
 }
 @main struct GlassFlow:App {
- @StateObject var desk=Desk()
- @AppStorage("theme") var theme=0
- @AppStorage("accent") var accent=0
- var body:some Scene {
-  WindowGroup {
-   TabView(selection:$desk.tab){
-    Tab("Glass",systemImage:"globe",value:0){ Browser() }
-    Tab("Flow",systemImage:"waveform.path",value:1){ Flow() }
-    Tab("Dosyalar",systemImage:"arrow.down.circle",value:2){ Downloads() }
-    Tab("Ayarlar",systemImage:"slider.horizontal.3",value:3){ Preferences() }
-   }.environmentObject(desk).tint([Color.cyan,.indigo,.mint,.orange][accent])
-   .preferredColorScheme(theme==0 ? nil : (theme==1 ? .dark : .light))
-   .sensoryFeedback(.selection,trigger:desk.tab)
-   .alert("GlassFlow",isPresented:Binding(get:{!desk.message.isEmpty},set:{if !$0 {desk.message=""}})){ Button("Tamam"){desk.message=""} } message:{Text(desk.message)}
-  }
- }
+ @StateObject var m=Model()
+ var body:some Scene{WindowGroup{Home(m:m).preferredColorScheme(.light)}}
 }
-struct Downloads:View {
- @EnvironmentObject var desk:Desk
- var body:some View {
-  NavigationStack {
-   List {
-    if desk.transfers>0 { ProgressView("\(desk.transfers) dosya indiriliyor") }
-    ForEach(desk.files,id:\.self){ url in
-     HStack {
-      Image(systemName:url.pathExtension.lowercased()=="ipa" ? "app.badge" : "doc.fill").font(.title2).foregroundStyle(.tint)
-      VStack(alignment:.leading){
-       Text(String(url.lastPathComponent.dropFirst(7))).lineLimit(2)
-       Text(Int64((try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0),format:.byteCount(style:.file)).font(.caption).foregroundStyle(.secondary)
-      }
-      Spacer()
-      ShareLink(item:url){Image(systemName:"square.and.arrow.up")}.accessibilityLabel("ESign ile paylaş")
-     }.swipeActions {Button("Sil",role:.destructive){do{try FileManager.default.removeItem(at:url);desk.scan()}catch{desk.message=error.localizedDescription}}}
-    }
-   }.overlay{if desk.files.isEmpty && desk.transfers==0 {ContentUnavailableView("Henüz dosya yok",systemImage:"tray",description:Text("Glass üzerinden indirdiğin IPA dosyaları burada görünür."))}}
-   .navigationTitle("İndirilenler").onAppear{desk.scan()}.refreshable{desk.scan()}
-  }
- }
-}
-struct Preferences:View {
- @EnvironmentObject var desk:Desk
- @AppStorage("theme") var theme=0
- @AppStorage("accent") var accent=0
- @AppStorage("ads") var ads=true
+struct Home:View {
+ @ObservedObject var m:Model
+ @State var key=Vault.get("github")
+ @State var search=""
+ @State var searching=false
+ @State var presets=false
  @AppStorage("notify") var notify=false
  @AppStorage("pulse") var pulse=true
- @State var gh=Vault.get("github")
- @State var eas=Vault.get("expo")
- var body:some View {
-  NavigationStack {
-   Form {
-    Section("Görünüm"){
-     Picker("Tema",selection:$theme){Text("Sistem").tag(0);Text("OLED").tag(1);Text("Açık").tag(2)}
-     Picker("Vurgu",selection:$accent){Text("Buz").tag(0);Text("İndigo").tag(1);Text("Nane").tag(2);Text("Amber").tag(3)}
-     Toggle("Yeni sekmelerde takip ve reklam filtresi",isOn:$ads)
-     Toggle("Canlı Etkinlik",isOn:$pulse)
-     Toggle("Derleme bildirimleri",isOn:$notify).onChange(of:notify){_,v in if v {Task{notify=(try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) ?? false}}}
+ @Environment(\.accessibilityReduceMotion) var reduced
+ let titles=["İstek","Dosyalar","Geçmiş","Ayarlar"]
+ let icons=["paperplane.fill","folder.fill","clock.arrow.circlepath","gearshape.fill"]
+ var body:some View{
+  ZStack{
+   LinearGradient(colors:[Color(red:0.83,green:0.94,blue:0.92),Color(white:0.95),Color(red:0.92,green:0.91,blue:0.99)],startPoint:.topLeading,endPoint:.bottomTrailing).ignoresSafeArea()
+   RadialGradient(colors:[jade.opacity(0.12),.clear],center:.topLeading,startRadius:0,endRadius:360).ignoresSafeArea()
+   VStack(spacing:11){
+    header
+    if m.tab==0 {
+     address
+     if m.working{waiting}
+     else if m.response {result}
+     else {
+      segments(["Parametre","Headers","Body","Auth"],$m.parameter)
+      ScrollView{form.padding(16)}.scrollDismissesKeyboard(.interactively).pane()
+     }
+    }else{
+     ScrollView{VStack(alignment:.leading,spacing:15){
+      if m.tab==1 {downloads}
+      if m.tab==2 {history}
+      if m.tab==3 {settings}
+     }.frame(maxWidth:.infinity,alignment:.leading).padding(16)}.pane()
     }
-    Section("Bağlantılar"){
-     SecureField("GitHub token",text:$gh)
-     SecureField("Expo token",text:$eas)
-     Button("Anahtar Zinciri’ne kaydet"){let a=Vault.save("github",gh);let b=Vault.save("expo",eas);desk.message=a && b ? "Kaydedildi." : "Anahtar Zinciri kullanılamadı. İmzayı kontrol et."}
-    }.textInputAutocapitalization(.never).autocorrectionDisabled()
-    Text("Boş kaydetmek anahtarı siler. Durum takibi uygulama açıkken yenilenir. Gizli sekmelerden indirilen dosyalar da Dosyalar’a kaydedilir.").font(.footnote).foregroundStyle(.secondary)
-   }.navigationTitle("Ayarlar")
+    HStack(spacing:1){
+     ForEach(0..<4,id:\.self){i in
+      Button{
+       if i==1{m.scan()}
+       if i==2 && m.tab != 2 && !m.working {Task{await reload()}}
+       m.tab=i
+      }label:{
+       VStack(spacing:3){Image(systemName:icons[i]).font(.system(size:21));Text(titles[i]).font(.caption2.bold())}
+       .frame(maxWidth:.infinity).padding(.vertical,7).foregroundStyle(m.tab==i ? violet:Color.black)
+       .background(violet.opacity(m.tab==i ? 0.11:0),in:Capsule())
+      }
+     }
+    }.padding(4).glassEffect().padding(.horizontal,4)
+   }.padding(.horizontal,14).padding(.vertical,6)
+  }.tint(jade).buttonStyle(.plain).sensoryFeedback(.selection,trigger:m.tab)
+  .alert("GlassFlow",isPresented:Binding(get:{!m.message.isEmpty},set:{if !$0{m.message=""}})){Button("Tamam"){m.message=""}}message:{Text(m.message)}
+  .sheet(isPresented:$presets){presetList}
+  .onChange(of:m.target.repo){_,_ in m.workflows=[];recent=[]}
+  .onChange(of:m.response){_,_ in search="";searching=false}
+ }
+ @State var recent=[Map]()
+ func reload()async{
+  do{
+   let repo=m.target.repo
+   let r=try await GH.call(repo+"/actions/runs?per_page=40")
+   guard repo==m.target.repo else{return}
+   guard r.code==200 else{throw Problem("HTTP \(r.code) · "+str(r.object,"message"))}
+   recent=r.object["workflow_runs"] as? [Map] ?? []
+  }catch{m.message=error.localizedDescription}
+ }
+ var presetList:some View{
+  NavigationStack{
+   List{
+    if m.saved.isEmpty{Text("Yer imi simgesiyle bir derleme kaydet.")}
+    ForEach(m.saved,id:\.self){t in Button{m.prepare(.start);m.target=t;m.inputs="";presets=false}label:{VStack(alignment:.leading){Text(t.repo).bold();Text(t.branch+" · "+t.workflow).font(.caption)}}}
+   }.navigationTitle("Kaydedilenler").toolbar{Button("Kapat"){presets=false}}
+  }.presentationDetents([.medium,.large])
+ }
+ var header:some View{
+  HStack(spacing:10){
+   Button{presets=true}label:{Image(systemName:"square.3.layers.3d").font(.title3).foregroundStyle(.secondary).frame(width:42,height:42)}.glassEffect()
+   if m.tab==0 && (m.response || m.reply != nil) {
+    HStack(spacing:2){
+     Button("İstek"){if !m.working{m.prepare(m.action)}}.frame(maxWidth:.infinity)
+     Button{m.response=true}label:{HStack(spacing:4){Text("Yanıt");Circle().fill(jade).frame(width:6,height:6)}}.frame(maxWidth:.infinity).padding(.vertical,9).background(.white,in:Capsule())
+    }.font(.subheadline.bold()).padding(4).glassEffect()
+   }else{Text(m.tab==0 ? "Yeni İstek":titles[m.tab]).font(.headline).frame(maxWidth:.infinity)}
+   HStack(spacing:15){
+    Button{m.bookmark()}label:{Image(systemName:m.saved.contains(m.target) ? "bookmark.fill":"bookmark")}
+    Menu{
+     Button("Yeni istek"){m.prepare(.history);m.inputs=""}
+     Button("Kaydedilenler"){presets=true}
+     Button("İstek yolunu kopyala"){UIPasteboard.general.string="https://api.github.com/repos/"+m.path}
+     if m.tracking{Button("Takibi durdur"){m.stop()}}
+    }label:{Image(systemName:"ellipsis").frame(height:38)}
+   }.padding(.horizontal,13).foregroundStyle(violet).glassEffect()
+  }
+ }
+ var address:some View{
+  HStack(spacing:7){
+   Menu{
+    ForEach(Action.allCases,id:\.rawValue){a in Button(a.rawValue){m.prepare(a)}}
+   }label:{HStack(spacing:4){Text(m.action.post ? "POST":"GET").font(.system(.caption,design:.monospaced).bold());Image(systemName:"chevron.down").font(.caption2)}.padding(11).foregroundStyle(m.action.post ? Color.blue:jade).background((m.action.post ? Color.blue:jade).opacity(0.12),in:Capsule())}.disabled(m.working)
+   if m.response {
+    ScrollView(.horizontal,showsIndicators:false){Text("api.github.com/repos/"+m.path).font(.system(.caption,design:.monospaced)).lineLimit(1)}
+   }else{
+    TextField("sahip/depo",text:$m.target.repo).font(.system(.subheadline,design:.monospaced).weight(.semibold)).autocorrectionDisabled().textInputAutocapitalization(.never)
+   }
+   Button{
+    if m.working{m.stop();if m.reply==nil{m.response=false}}
+    else if m.response && m.action == .start {m.prepare(.start)}
+    else{m.send()}
+   }label:{Image(systemName:m.working ? "stop.circle":m.response && m.action == .start ? "pencil":"paperplane.fill").foregroundStyle(.white).frame(width:39,height:39).background(jade.gradient,in:Circle()).shadow(color:jade.opacity(0.34),radius:7,y:3)}
+  }.padding(5).glassEffect()
+ }
+ func segments(_ labels:[String],_ selected:Binding<Int>)->some View{
+  HStack(spacing:0){
+   ForEach(labels.indices,id:\.self){i in
+    Button{withAnimation(.snappy){selected.wrappedValue=i}}label:{
+     Text(labels[i]).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.78).frame(maxWidth:.infinity).padding(.vertical,7).foregroundStyle(selected.wrappedValue==i ? Color.black:Color.secondary)
+     .background(.white.opacity(selected.wrappedValue==i ? 1:0),in:Capsule()).shadow(color:.black.opacity(selected.wrappedValue==i ? 0.08:0),radius:3,y:2)
+    }
+   }
+  }.padding(3).background(.gray.opacity(0.11),in:Capsule()).overlay(Capsule().stroke(.gray.opacity(0.19)))
+ }
+ @ViewBuilder var form:some View{
+  VStack(alignment:.leading,spacing:12){
+   if m.parameter==0{
+    Text(m.action.rawValue).font(.title3.bold())
+    Text("GitHub Actions · "+m.target.repo).font(.subheadline).foregroundStyle(.secondary)
+    if m.action == .start{
+     TextField("Dal veya etiket",text:$m.target.branch).field()
+     HStack{
+      TextField("workflow.yml",text:$m.target.workflow).field()
+      Button{Task{await m.discover()}}label:{Image(systemName:"arrow.clockwise.circle.fill").font(.title).foregroundStyle(jade)}
+     }
+     if !m.workflows.isEmpty{
+      Menu("Workflow seç"){ForEach(m.workflows,id:\.self){file in Button(file){m.target.workflow=file}}}.foregroundStyle(jade)
+     }
+     Text("Elle başlatılabilen bir workflow seç. Gerekli inputs değerlerini Body’ye gir.").font(.caption).foregroundStyle(.secondary)
+    }else if m.action != .history{
+     TextField("Çalışma ID’si",text:$m.target.run).keyboardType(.numberPad).field()
+    }
+    HStack{
+     Button("Yapıştır",systemImage:"doc.on.clipboard"){paste()}.padding(9).background(jade.opacity(0.13),in:Capsule())
+     Button("Geçmiş",systemImage:"clock"){m.tab=2;Task{await reload()}}.padding(9).background(jade.opacity(0.13),in:Capsule())
+    }.foregroundStyle(jade).font(.subheadline.bold())
+    Text("HIZLI İŞLEMLER").font(.caption.monospaced()).tracking(1.4).foregroundStyle(.secondary).padding(.top,8)
+    LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:10){
+     ForEach(Action.allCases,id:\.rawValue){a in tile(a)}
+    }
+   }else if m.parameter==1{
+    Text("Headers").font(.headline)
+    Text("Accept: application/vnd.github+json\nX-GitHub-Api-Version: 2026-03-10\nAuthorization: "+(Vault.get("github").isEmpty ? "—":"Bearer ••••••")).font(.caption.monospaced()).textSelection(.enabled)
+   }else if m.parameter==2{
+    Text("Workflow inputs").font(.headline)
+    if m.action == .start{
+     Text("ref = "+m.target.branch).font(.caption.monospaced())
+     TextEditor(text:$m.inputs).font(.body.monospaced()).frame(minHeight:165).scrollContentBackground(.hidden).field()
+     Text("JSON örneği  {\"configuration\":\"Release\"}").font(.caption)
+    }else{Text("GET isteğinde gövde yok.")}
+   }else{auth}
+  }.frame(maxWidth:.infinity,alignment:.leading)
+ }
+ func tile(_ a:Action)->some View{
+  let c=a.post ? Color.blue:jade
+  return Button{m.prepare(a);if a.post{Task{await m.discover()}}}label:{
+   VStack(alignment:.leading,spacing:6){
+    HStack{Image(systemName:a.icon).font(.title3);Spacer();Text(a.post ? "POST":"GET").font(.caption2.monospaced().bold()).padding(4).background(c.opacity(0.13),in:Capsule())}.foregroundStyle(c)
+    Text(a.rawValue).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.73)
+    Text(a.post ? "Workflow · JSON":a == .files ? "IPA · ZIP":a == .status ? "Jobs · Live":"Actions · Runs").font(.caption.monospaced()).foregroundStyle(.secondary)
+   }.padding(12).background(c.opacity(0.075),in:RoundedRectangle(cornerRadius:15)).overlay(RoundedRectangle(cornerRadius:15).stroke(c.opacity(m.action==a ? 0.7:0.19)))
+  }
+ }
+ func paste(){
+  guard let value=UIPasteboard.general.string?.trimmingCharacters(in:.whitespacesAndNewlines) else{return}
+  if let url=URL(string:value),url.host=="github.com"{
+   let parts=url.path.split(separator:"/");guard parts.count>=2 else{return}
+   m.target.repo=parts.prefix(2).joined(separator:"/")
+   if parts.count>=5 && parts[3]=="runs"{m.prepare(.status);m.target.run=String(parts[4])}
+  }else if UInt64(value) != nil{m.prepare(.status);m.target.run=value}
+  else if value.split(separator:"/").count==2{m.target.repo=value}
+  else{m.message="GitHub depo veya çalışma bağlantısı yapıştır."}
+ }
+
+ var waiting:some View{
+  TimelineView(.periodic(from:m.since,by:0.08)){ctx in
+   let t=max(0,ctx.date.timeIntervalSince(m.since))
+   VStack(spacing:12){
+    ZStack{
+     ForEach(0..<3,id:\.self){i in
+      let p=reduced ? Double(i)/3:(t*0.49+Double(i)/3).truncatingRemainder(dividingBy:1)
+      Circle().stroke(jade.opacity(0.45*(1-p)),lineWidth:1.2).frame(width:70+p*100,height:70+p*100)
+     }
+     Image(systemName:m.transfer ? "arrow.down":"paperplane.fill").font(.title2).foregroundStyle(.white).frame(width:60,height:60).background(jade.gradient,in:Circle()).shadow(color:jade.opacity(0.4),radius:14)
+    }.frame(height:175)
+    Text(m.transfer ? "Dosya indiriliyor…":"Yanıt bekleniyor…").font(.headline)
+    Text("\(Int(t*1000)) ms").font(.title3.monospaced().bold()).foregroundStyle(jade)
+    Text("api.github.com").font(.caption.monospaced()).foregroundStyle(.secondary)
+    Button("İptal",systemImage:"xmark"){m.stop();if m.reply==nil{m.response=false}}.padding(10).background(.gray.opacity(0.13),in:Capsule())
+   }.frame(maxWidth:.infinity,maxHeight:.infinity).pane()
+  }
+ }
+ @ViewBuilder var result:some View{
+  if let r=m.reply{
+   let ok=(200..<300).contains(r.code)
+   let color=ok ? jade:Color.red
+   VStack(alignment:.leading,spacing:9){
+    HStack{
+     Text("\(r.code)").font(.system(size:36,weight:.bold,design:.rounded)).foregroundStyle(color)
+     VStack(alignment:.leading){
+      Text(HTTPURLResponse.localizedString(forStatusCode:r.code).uppercased()).font(.subheadline.bold())
+      Label(ok ? "Başarılı":"Hata",systemImage:ok ? "checkmark.circle.fill":"exclamationmark.circle.fill").foregroundStyle(color).font(.caption.bold())
+     }
+     Spacer()
+     if m.tracking{ProgressView()}
+    }
+    HStack{
+     badge("clock",String(r.elapsed)+" ms")
+     badge("arrow.down.circle",ByteCountFormatter.string(fromByteCount:Int64(r.bytes),countStyle:.file))
+     badge("doc.text","JSON")
+    }
+   }.padding(14).pane(22,0.55)
+   segments(["Durum","Body","Headers","Süre"],$m.panel)
+   ScrollView{
+    VStack(alignment:.leading,spacing:12){
+     if m.panel==0{details}
+     else if m.panel==3{
+      Text("Son istek").font(.headline)
+      Text("\(r.elapsed) ms").font(.title.monospaced()).foregroundStyle(jade)
+      Text("Aktif derlemeler uygulama açıkken 12 saniyede bir yenilenir.")
+     }else{
+      let payload=m.panel==1 ? m.raw:r.headers
+      HStack{
+       Text(m.panel==1 ? "APPLICATION/JSON":"HEADERS").font(.caption.monospaced()).foregroundStyle(.secondary)
+       Spacer()
+       Button{searching.toggle();search=""}label:{Image(systemName:"magnifyingglass")}
+       Button{UIPasteboard.general.string=payload}label:{Image(systemName:"doc.on.doc")}
+       ShareLink(item:payload){Image(systemName:"square.and.arrow.up")}
+      }
+      if searching{TextField("Ara",text:$search).field()}
+      Divider()
+      Text(search.isEmpty ? payload:payload.components(separatedBy:"\n").filter{$0.localizedCaseInsensitiveContains(search)}.joined(separator:"\n")).font(.system(size:12,design:.monospaced)).textSelection(.enabled)
+     }
+    }.frame(maxWidth:.infinity,alignment:.leading).padding(14)
+   }.pane()
+  }else{Spacer()}
+ }
+ func badge(_ icon:String,_ value:String)->some View{
+  Label(value,systemImage:icon).font(.caption2.monospaced()).foregroundStyle(.secondary).padding(6).background(.gray.opacity(0.09),in:Capsule())
+ }
+ @ViewBuilder var details:some View{
+  if m.action == .history && m.reply?.code==200 {rows(m.runs)}
+  else {
+   if !m.state.isEmpty {
+    Text(m.state).font(.headline).foregroundStyle(["failure","cancelled","timed_out"].contains(m.state) ? Color.red:Color.primary)
+   }
+   if m.tracking {Button("Takibi durdur"){m.stop()}.foregroundStyle(.secondary)}
+   if m.action == .status || m.action == .start {
+    ForEach(m.jobs.indices,id:\.self){i in
+     let job=m.jobs[i]
+     Text(str(job,"name")).font(.subheadline.bold())
+     ForEach((job["steps"] as? [Map] ?? []).indices,id:\.self){j in
+      let step=(job["steps"] as? [Map] ?? [])[j]
+      let status=str(step,"conclusion").isEmpty ? str(step,"status"):str(step,"conclusion")
+      Label(str(step,"name"),systemImage:status=="success" ? "checkmark.circle.fill":status=="failure" ? "xmark.circle.fill":"clock").font(.caption).foregroundStyle(status=="success" ? jade:status=="failure" ? Color.red:Color.secondary)
+     }
+    }
+   }
+   if !m.artifacts.isEmpty{Text("Derleme dosyaları").bold()}
+   if m.action == .files && m.artifacts.isEmpty && m.reply?.code==200 {Text("Bu çalışmada dosya bulunamadı.")}
+   ForEach(m.artifacts.indices,id:\.self){i in
+    let a=m.artifacts[i]
+    let expired=a["expired"] as? Bool ?? false
+    Button{m.get(a)}label:{
+     HStack{
+      Image(systemName:"shippingbox.fill")
+      VStack(alignment:.leading){Text(str(a,"name")).bold();Text(expired ? "Süresi doldu":ByteCountFormatter.string(fromByteCount:(a["size_in_bytes"] as? NSNumber)?.int64Value ?? 0,countStyle:.file)).font(.caption)}
+      Spacer();Image(systemName:"arrow.down.circle.fill").font(.title2)
+     }.padding(12).background(jade.opacity(0.1),in:RoundedRectangle(cornerRadius:15))
+    }.disabled(expired)
+   }
+   if m.state=="success" && m.artifacts.isEmpty && !m.tracking{Text("Bu çalışma indirilebilir dosya yayımlamadı.").font(.caption)}
+  }
+ }
+ @ViewBuilder func rows(_ list:[Map])->some View{
+  if list.isEmpty{Text("Çalışma bulunamadı.").foregroundStyle(.secondary)}
+  ForEach(list.indices,id:\.self){i in
+   let row=list[i]
+   let status=str(row,"conclusion").isEmpty ? str(row,"status"):str(row,"conclusion")
+   HStack{
+    Button{m.choose(str(row,"id"),.status)}label:{
+     VStack(alignment:.leading,spacing:4){
+      Text(str(row,"name")+" #"+str(row,"run_number")).font(.subheadline.bold())
+      Text(str(row,"head_branch")).lineLimit(1).font(.caption.monospaced()).foregroundStyle(.secondary)
+      Text(status).font(.caption.bold()).foregroundStyle(status=="success" ? jade:status=="failure" ? Color.red:Color.orange)
+     }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+    }
+    Button{m.choose(str(row,"id"),.files)}label:{Image(systemName:"arrow.down.circle").font(.title2).foregroundStyle(violet).frame(width:44,height:44)}
+   }
+   Divider()
+  }
+ }
+ var history:some View{
+  VStack(alignment:.leading,spacing:12){
+   HStack{Text(m.target.repo).bold();Spacer();Button{Task{await reload()}}label:{Image(systemName:"arrow.clockwise").foregroundStyle(jade)}}
+   rows(recent)
+  }
+ }
+ @ViewBuilder var downloads:some View{
+  if m.files.isEmpty{ContentUnavailableView("Henüz dosya yok",systemImage:"tray",description:Text("Geçmişten bir çalışma seç ve indirme düğmesine dokun."))}
+  ForEach(m.files,id:\.self){url in
+   HStack{
+    Image(systemName:url.pathExtension.lowercased()=="ipa" ? "app.fill":"doc.zipper").foregroundStyle(jade).font(.title2)
+    VStack(alignment:.leading){
+     Text(String(url.lastPathComponent.dropFirst(7))).bold()
+     Text(ByteCountFormatter.string(fromByteCount:Int64((try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0),countStyle:.file)).font(.caption)
+    }
+    Spacer()
+    ShareLink(item:url){Image(systemName:"square.and.arrow.up").foregroundStyle(violet).font(.title3)}
+    Menu{Button("Sil",role:.destructive){do{try FileManager.default.removeItem(at:url);m.scan()}catch{m.message=error.localizedDescription}}}label:{Image(systemName:"ellipsis").frame(width:32,height:38)}
+   };Divider()
+  }
+  Text("IPA’yı ESign’a göndermek için paylaş simgesini kullan. IPA bulunmazsa ZIP saklanır.").font(.caption).foregroundStyle(.secondary)
+ }
+ var auth:some View{
+  VStack(alignment:.leading,spacing:12){
+   Label("GitHub",systemImage:"key.fill").font(.headline)
+   SecureField("GitHub token",text:$key).field()
+   Button("Anahtar Zinciri’ne kaydet"){
+    m.message=Vault.save("github",key.trimmingCharacters(in:.whitespacesAndNewlines)) ? "Kaydedildi.":"Anahtar Zinciri’ne erişilemedi."
+   }.foregroundStyle(jade).bold()
+   Text("Actions okuma izniyle durum ve dosyalara erişebilirsin. Derleme başlatmak için yazma izni gerekir. Anahtarı silmek için alanı boş kaydet.").font(.footnote).foregroundStyle(.secondary)
+  }
+ }
+ var settings:some View{
+  VStack(alignment:.leading,spacing:18){
+   auth
+   Divider()
+   Toggle("Canlı Etkinlik",isOn:$pulse)
+   Toggle("Sonuç bildirimleri",isOn:$notify).onChange(of:notify){_,v in if v{Task{notify=(try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) ?? false}}}
+   Text("Takip uygulama açıkken çalışır. Takibi durdurmak GitHub çalışmasını iptal etmez.").font(.caption).foregroundStyle(.secondary)
+   Divider()
+   Text("GlassFlow 1.1").font(.caption.monospaced())
   }
  }
 }

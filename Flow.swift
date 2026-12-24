@@ -2,219 +2,216 @@ import SwiftUI
 import ActivityKit
 import UserNotifications
 
-typealias JSONMap=[String:Any]
-struct Run:Identifiable,Codable {
- var id:String
- var name:String
- var status:String
- var link:String
- var detail:String
- var done:Bool {["completed","success","failure","cancelled","canceled","skipped","timed_out","error","neutral","stale"].contains(status)}
- var color:Color {status=="success" ? .green : done ? .pink : .orange}
+struct Problem:LocalizedError {
+ var errorDescription:String?
+ init(_ text:String){errorDescription=text}
 }
-enum Network {
- static func call(_ provider:String,_ path:String,_ body:JSONMap?=nil) async throws -> JSONMap {
-  let base=provider=="expo" ? "https://api.expo.dev/v2/workflows/" : "https://api.github.com/repos/"
-  guard let url=URL(string:base+path) else{throw URLError(.badURL)}
-  var r=URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:25)
-  let key=Vault.get(provider)
+typealias Map=[String:Any]
+func str(_ row:Map,_ key:String)->String{row[key] as? String ?? (row[key] as? NSNumber)?.stringValue ?? ""}
+struct Target:Codable,Hashable {
+ var repo="sosy-mixer/mixer"
+ var branch="main"
+ var workflow=""
+ var run=""
+}
+enum Action:String,CaseIterable {
+ case start="Derleme başlat",status="Durumu kontrol et",files="Dosyaları al",history="Son derlemeler"
+ var icon:String{switch self{case .start:return "play.circle";case .status:return "waveform.path.ecg";case .files:return "shippingbox";case .history:return "clock.arrow.circlepath"}}
+ var post:Bool{self == .start}
+}
+struct Reply {
+ var code:Int
+ var object:Map
+ var headers:String
+ var bytes:Int
+ var elapsed:Int
+}
+enum GH {
+ static func request(_ path:String,body:Map?=nil)throws->URLRequest{
+  guard let u=URL(string:"https://api.github.com/repos/"+path),u.host=="api.github.com" else{throw Problem("Depo adresi geçersiz.")}
+  var r=URLRequest(url:u,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:100)
+  let key=Vault.get("github")
   if !key.isEmpty {r.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")}
-  if let body {
+  r.setValue("2026-03-10",forHTTPHeaderField:"X-GitHub-Api-Version")
+  r.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
+  if let body{
    r.httpMethod="POST";r.setValue("application/json",forHTTPHeaderField:"Content-Type")
    r.httpBody=try JSONSerialization.data(withJSONObject:body)
   }
-  let (data,res)=try await URLSession.shared.data(for:r)
-  let code=(res as? HTTPURLResponse)?.statusCode ?? 0
-  guard (200..<300).contains(code) else{throw NSError(domain:provider,code:code,userInfo:[NSLocalizedDescriptionKey:"\(provider) · HTTP \(code) — Proje, dal ve anahtar izinlerini kontrol et."])}
-  if data.isEmpty{return [:]}
-  let root=try JSONSerialization.jsonObject(with:data) as? JSONMap ?? [:]
-  return root["data"] as? JSONMap ?? root
+  return r
+ }
+ static func call(_ path:String,_ body:Map?=nil) async throws ->Reply{
+  let date=Date()
+  let (d,r)=try await URLSession.shared.data(for:try request(path,body:body))
+  try Task.checkCancellation()
+  guard let h=r as? HTTPURLResponse else{throw Problem("HTTP yanıtı alınamadı.")}
+  let obj=(try? JSONSerialization.jsonObject(with:d)) as? Map ?? [:]
+  let headers=h.allHeaderFields.compactMap{k,v in String(describing:k).lowercased()=="set-cookie" ? nil : "\(k): \(v)"}.sorted().joined(separator:"\n")
+  return Reply(code:h.statusCode,object:obj,headers:headers,bytes:d.count,elapsed:Int(-date.timeIntervalSinceNow*1000))
+ }
+ static func download(_ path:String,_ name:String) async throws {
+  let (temp,response)=try await URLSession.shared.download(for:try request(path))
+  defer{try? FileManager.default.removeItem(at:temp)}
+  try Task.checkCancellation()
+  guard (response as? HTTPURLResponse)?.statusCode==200 else{throw Problem("İndirme başarısız. Actions okuma iznini ve dosya süresini kontrol et.")}
+  if try Archive.extract(temp).isEmpty {try FileManager.default.moveItem(at:temp,to:destination(name+".zip"))}
  }
 }
-@MainActor final class Monitor:ObservableObject {
- @Published var runs:[Run]=(try? JSONDecoder().decode([Run].self,from:UserDefaults.standard.data(forKey:"history") ?? Data())) ?? []
- @Published var error=""
- @Published var busy=false
- @Published var sending=false
- func put(_ run:Run) async {
-  let old=runs.first(where:{$0.id==run.id})
-  if let i=runs.firstIndex(where:{$0.id==run.id}){runs[i]=run}else{runs.insert(run,at:0)}
-  runs=Array(runs.prefix(60))
-  if let data=try? JSONEncoder().encode(runs){UserDefaults.standard.set(data,forKey:"history")}
-  if let old,!old.done,run.done,UserDefaults.standard.bool(forKey:"notify"){
-   let n=UNMutableNotificationContent();n.title=run.name;n.body=run.status;n.sound = .default
-   try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:run.id,content:n,trigger:nil))
-  }
-  let state=ActivityContent(state:BuildPulse.ContentState(status:run.status),staleDate:Date().addingTimeInterval(90))
-  let activities=Activity<BuildPulse>.activities
-  if let a=activities.first(where:{$0.attributes.name==run.name}) {
-   if run.done {await a.end(state,dismissalPolicy:.after(Date().addingTimeInterval(30)))}else{await a.update(state)}
-  } else if !run.done && activities.isEmpty && (UserDefaults.standard.object(forKey:"pulse") as? Bool ?? true) && ActivityAuthorizationInfo().areActivitiesEnabled {
-   _ = try? Activity<BuildPulse>.request(attributes:BuildPulse(name:run.name),content:state,pushType:nil)
-  }
- }
- func dispatch(expo:Bool,project:String,file:String,branch:String) async {
-  guard !sending else{return};sending=true;defer{sending=false}
-  do {
-   guard !project.isEmpty,!branch.isEmpty,!file.isEmpty else{throw URLError(.badURL)}
-   if expo {
-    let obj=try await Network.call("expo","dispatch",["appId":project,"fileName":file,"gitRef":branch])
-    guard let id=obj["id"] as? String,let url=obj["url"] as? String else{throw URLError(.cannotParseResponse)}
-    await put(Run(id:id,name:file+" · "+String(id.suffix(5)),status:"new",link:url,detail:branch))
-   }else{
-    _=try await Network.call("github",project+"/actions/workflows/"+file+"/dispatches",["ref":branch])
-   }
-   error=""
-  }catch{self.error=error.localizedDescription}
- }
- func refresh(expo:Bool,repo:String) async {
-  guard !busy else{return};busy=true;defer{busy=false}
-  do {
-   if expo {
-    for run in runs.filter({!$0.done && !$0.id.hasPrefix("gh-")}).prefix(6){
-     let obj=try await Network.call("expo","runs/"+run.id)
-     var updated=run
-     updated.link=obj["url"] as? String ?? run.link
-     updated.status=obj["status"] as? String ?? run.status
-     let jobs=obj["jobs"] as? [JSONMap] ?? []
-     updated.detail=jobs.map{ ($0["name"] as? String ?? "Job")+" · "+($0["status"] as? String ?? "") }.joined(separator:"\n")
-     await put(updated)
-    }
-   }else{
-    let obj=try await Network.call("github",repo+"/actions/runs?per_page=10")
-    for row in (obj["workflow_runs"] as? [JSONMap] ?? []).reversed() {
-     guard let id=row["id"] as? NSNumber,let url=row["html_url"] as? String else{continue}
-     let title=row["name"] as? String ?? repo
-     let number=row["run_number"] as? Int ?? 0
-     let status=row["conclusion"] as? String ?? row["status"] as? String ?? "queued"
-     var detail=row["head_branch"] as? String ?? ""
-     if status=="in_progress" || status=="failure" && runs.first(where:{$0.id=="gh-"+id.stringValue})?.status != "failure" {
-      if let jobData=try? await Network.call("github",repo+"/actions/runs/"+id.stringValue+"/jobs"),
-         let jobs=jobData["jobs"] as? [JSONMap] {
-       for job in jobs {
-        for step in job["steps"] as? [JSONMap] ?? [] {
-         if step["status"] as? String=="in_progress" || step["conclusion"] as? String=="failure" {detail += "\n› "+(step["name"] as? String ?? "")}
-        }
-       }
-      }
-     } else if status=="failure",let old=runs.first(where:{$0.id=="gh-"+id.stringValue}) {detail=old.detail}
-     await put(Run(id:"gh-"+id.stringValue,name:title+" #\(number)",status:status,link:url,detail:detail))
-    }
-   }
-   if !sending && (!expo || !runs.isEmpty) {self.error=""}
-  }catch{if !Task.isCancelled {self.error=error.localizedDescription}}
- }
-}
-struct Flow:View {
- @StateObject private var monitor=Monitor()
- @EnvironmentObject var desk:Desk
- @AppStorage("repo") var repo="sosy-mixer/mixer"
- @AppStorage("appId") var appID=""
- @AppStorage("ref") var branch="ios-glassflow-expo"
- @AppStorage("efile") var file="glassflow.yml"
- @AppStorage("gfile") var ghFile=""
- @AppStorage("source") var expo=true
- @State var manual=""
- @State var config=false
- @State var api=false
- @Environment(\.scenePhase) var phase
- var body:some View {
-  NavigationStack {
-   List {
-    Section{
-     Picker("Servis",selection:$expo){Text("Expo").tag(true);Text("GitHub Actions").tag(false)}.pickerStyle(.segmented)
-     VStack(alignment:.leading,spacing:12){
-      Label(expo ? file : repo,systemImage:"shippingbox.fill").font(.title3.bold())
-      Text(branch).font(.caption.monospaced()).foregroundStyle(.secondary)
-      HStack{
-       Button("Başlat",systemImage:"play.fill"){
-        if (expo ? appID : ghFile).isEmpty {config=true;return}
-        Task{await monitor.dispatch(expo:expo,project:expo ? appID:repo,file:expo ? file:ghFile,branch:branch)}
-       }.buttonStyle(.glassProminent).disabled(monitor.sending)
-       Button("Düzenle"){config.toggle()}.buttonStyle(.glass)
-       Spacer()
-       if monitor.busy || monitor.sending {ProgressView()}
-      }
-     }.padding(.vertical,10).listRowBackground(LinearGradient(colors:[.indigo.opacity(0.24),.cyan.opacity(0.09)],startPoint:.topLeading,endPoint:.bottomTrailing))
-     if config {
-      Group{
-       if expo {TextField("Expo Project ID",text:$appID);TextField("Workflow.yml",text:$file)}
-       else {TextField("Sahip/depo",text:$repo);TextField("Workflow.yml",text:$ghFile)}
-       TextField("Dal",text:$branch)
-      }.textInputAutocapitalization(.never).autocorrectionDisabled()
-      Button("Bitti"){config=false}
-     }
-     if expo {
-      Button("Expo paneli",systemImage:"arrow.up.right"){desk.open(URL(string:"https://expo.dev/accounts/sosy11s-team/projects/sosy/workflows")!)}
-      HStack{
-       TextField("Çalışma bağlantısı veya ID",text:$manual).textInputAutocapitalization(.never).autocorrectionDisabled()
-       Button("İzle"){
-        let id=URL(string:manual)?.lastPathComponent ?? manual
-        guard UUID(uuidString:id) != nil else{monitor.error="Geçerli bir çalışma ID’si gir.";return}
-        let url="https://expo.dev/accounts/sosy11s-team/projects/sosy/workflows/"+id
-        Task{await monitor.put(Run(id:id,name:"Expo · "+String(id.suffix(5)),status:"new",link:url,detail:""));manual="";await monitor.refresh(expo:true,repo:repo)}
-       }.buttonStyle(.borderless)
-      }
-     }
-    }
-    if !monitor.error.isEmpty {Text(monitor.error).foregroundStyle(.pink)}
-    Section("Geçmiş"){
-     let list=monitor.runs.filter{$0.id.hasPrefix("gh-") != expo}
-     if list.isEmpty {Text("Bir derleme başlat veya mevcut bir çalışmayı izle.").foregroundStyle(.secondary)}
-     ForEach(list){run in
-      Button{if let u=URL(string:run.link){desk.open(u)}}label:{
-       VStack(alignment:.leading,spacing:8){
-        HStack{Circle().fill(run.color).frame(width:9,height:9);Text(run.name).bold().lineLimit(1);Spacer();Text(run.status).font(.caption).foregroundStyle(run.color)}
-        Text(run.detail).font(.caption.monospaced()).foregroundStyle(.secondary)
-        Label("Loglar ve dosyalar",systemImage:"arrow.up.right").font(.caption.bold()).foregroundStyle(.tint)
-       }.padding(.vertical,5)
-      }.buttonStyle(.plain).swipeActions{Button("Kaldır",role:.destructive){monitor.runs.removeAll{$0.id==run.id};UserDefaults.standard.set(try? JSONEncoder().encode(monitor.runs),forKey:"history")}}
-     }
-    }
-   }.navigationTitle("Flow").toolbar{Button("API",systemImage:"terminal"){api=true}}
-   .sheet(isPresented:$api){Requester()}
-   .refreshable{await monitor.refresh(expo:expo,repo:repo)}
-  }.task(id:"\(expo)-\(desk.tab)-\(phase == .active)-\(config)"){
-   guard desk.tab==1,phase == .active,!config else{return}
-   while !Task.isCancelled {
-    await monitor.refresh(expo:expo,repo:repo)
-    try? await Task.sleep(for:.seconds(15))
-   }
+@MainActor final class Model:ObservableObject {
+ @Published var target=(try? JSONDecoder().decode(Target.self,from:UserDefaults.standard.data(forKey:"lastTarget") ?? Data())) ?? Target()
+ @Published var saved=(try? JSONDecoder().decode([Target].self,from:UserDefaults.standard.data(forKey:"presets") ?? Data())) ?? []
+ @Published var action=Action.history
+ @Published var tab=0
+ @Published var response=false
+ @Published var panel=0
+ @Published var parameter=0
+ @Published var inputs=""
+ @Published var workflows=[String]()
+ @Published var reply:Reply?
+ @Published var runs=[Map]()
+ @Published var artifacts=[Map]()
+ @Published var jobs=[Map]()
+ @Published var state=""
+ @Published var message=""
+ @Published var working=false
+ @Published var since=Date()
+ @Published var files=[URL]()
+ @Published var tracking=false
+ @Published var transfer=false
+ private var task:Task<Void,Never>?
+ private var watch:Task<Void,Never>?
+ private var serial=UUID()
+ private var activity:Activity<BuildPulse>?
+ var root:String{target.repo+"/actions/"}
+ var id:String{target.run.trimmingCharacters(in:.whitespacesAndNewlines)}
+ var path:String{
+  switch action{
+   case .history:return root+"runs?per_page=30"
+   case .start:return root+"workflows/"+target.workflow+"/dispatches"
+   case .status:return root+"runs/"+id
+   case .files:return root+"runs/"+id+"/artifacts?per_page=100"
   }
  }
-}
-struct Requester:View {
- @State var method="GET"
- @State var endpoint=""
- @State var auth=""
- @State var payload=""
- @State var result=""
- @State var busy=false
- @Environment(\.dismiss) var dismiss
- var body:some View {
-  NavigationStack{
-   Form {
-    Picker("Metot",selection:$method){ForEach(["GET","POST","PUT","DELETE"],id:\.self){Text($0)}}.pickerStyle(.segmented)
-    TextField("https://",text:$endpoint).keyboardType(.URL)
-    SecureField("Authorization (isteğe bağlı)",text:$auth)
-    if method != "GET" {TextEditor(text:$payload).frame(minHeight:100).font(.body.monospaced())}
-    Button("Gönder"){
-     guard let url=URL(string:endpoint),url.scheme=="https" else{result="HTTPS adresi gir.";return}
-     busy=true
-     Task{
-      defer{busy=false}
-      do {
-       var r=URLRequest(url:url);r.httpMethod=method
-       if !auth.isEmpty{r.setValue(auth,forHTTPHeaderField:"Authorization")}
-       if method != "GET"{r.httpBody=Data(payload.utf8);r.setValue("application/json",forHTTPHeaderField:"Content-Type")}
-       let (data,response)=try await URLSession(configuration:.ephemeral).data(for:r)
-       result="HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)\n"+String(decoding:data.prefix(64000),as:UTF8.self)
-      }catch{result=error.localizedDescription}
+ var raw:String{
+  guard let r=reply,let d=try? JSONSerialization.data(withJSONObject:r.object,options:[.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]) else{return ""}
+  return String(decoding:d.prefix(160000),as:UTF8.self)
+ }
+ func scan(){
+  files=((try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:[.contentModificationDateKey],options:.skipsHiddenFiles)) ?? []).sorted{date($0)>date($1)}
+ }
+ func date(_ url:URL)->Date{(try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate) ?? .distantPast}
+ func bookmark(){
+  if saved.contains(target){saved.removeAll{$0==target}}else{saved.insert(target,at:0)}
+  UserDefaults.standard.set(try? JSONEncoder().encode(saved),forKey:"presets")
+ }
+ func stop(){
+  serial=UUID();task?.cancel();watch?.cancel();tracking=false;working=false;transfer=false
+  if let a=activity{Task{await a.end(nil,dismissalPolicy:.immediate)};activity=nil}
+ }
+ func prepare(_ next:Action){
+  stop();action=next;panel=0;parameter=0;response=false;reply=nil;state="";jobs=[];artifacts=[];runs=[];tab=0
+ }
+ func choose(_ run:String,_ next:Action){prepare(next);target.run=run;send()}
+ func discover()async{
+  let repo=target.repo
+  do{
+   let r=try await GH.call(repo+"/actions/workflows?per_page=100")
+   guard repo==target.repo else{return}
+   workflows=(r.object["workflows"] as? [Map] ?? []).filter{str($0,"state")=="active"}.map{String(str($0,"path").split(separator:"/").last ?? "")}
+   if workflows.isEmpty{message="Etkin workflow bulunamadı. Depoyu ve GitHub yetkisini kontrol et."}
+  }catch{message=error.localizedDescription}
+ }
+ func send(){
+  guard !working else{return}
+  guard target.repo.range(of:#"^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$"#,options:.regularExpression) != nil else{message="Depoyu sahip/depo olarak yaz.";return}
+  if action == .status || action == .files {
+   guard UInt64(id) != nil else{message="Geçmişten bir çalışma seç veya sayısal çalışma ID’si gir.";return}
+  }
+  var body:Map?
+  if action == .start {
+   guard !target.workflow.isEmpty,!target.branch.isEmpty else{message="Dal ve workflow dosyası gerekli.";return}
+   var value:Map=["ref":target.branch]
+   if !inputs.isEmpty {
+    guard let map=(try? JSONSerialization.jsonObject(with:Data(inputs.utf8))) as? Map else{message="Inputs bir JSON nesnesi olmalı.";return}
+    value["inputs"]=map
+   }
+   body=value
+  }
+  stop();let token=serial;let endpoint=path
+  UserDefaults.standard.set(try? JSONEncoder().encode(target),forKey:"lastTarget")
+  response=true;panel=0;working=true;since=Date();state="";reply=nil;jobs=[];artifacts=[];runs=[]
+  task=Task{
+   defer{if serial==token{working=false}}
+   do{
+    let r=try await GH.call(endpoint,body)
+    guard serial==token else{return}
+    reply=r
+    guard (200..<300).contains(r.code) else{state=str(r.object,"message");return}
+    switch action {
+    case .history:runs=r.object["workflow_runs"] as? [Map] ?? []
+    case .files:artifacts=r.object["artifacts"] as? [Map] ?? []
+    case .start:
+     let number=str(r.object,"workflow_run_id")
+     guard !number.isEmpty else{state="İstek kabul edildi. Geçmişi yenile.";return}
+     target.run=number;state="queued";begin(token)
+    case .status:begin(token)
+    }
+   }catch{if serial==token{message=error.localizedDescription;response=false}}
+  }
+ }
+ func begin(_ token:UUID){
+  tracking=true
+  let route=root+"runs/"+id
+  let name=target.repo+" #"+id
+  UserDefaults.standard.set(try? JSONEncoder().encode(target),forKey:"lastTarget")
+  watch=Task{
+   defer{if serial==token{tracking=false}}
+   var notify=action == .start
+   do{
+    while !Task.isCancelled {
+     let r=try await GH.call(route)
+     guard token==serial else{return}
+     guard r.code==200 else{throw Problem("HTTP \(r.code) · "+str(r.object,"message"))}
+     reply=r
+     let done=str(r.object,"status")=="completed"
+     state=done ? str(r.object,"conclusion"):str(r.object,"status")
+     let content=ActivityContent(state:BuildPulse.ContentState(status:state),staleDate:Date().addingTimeInterval(75))
+     if done {
+      if let a=activity{activity=nil;Task{await a.end(content,dismissalPolicy:.after(Date().addingTimeInterval(20)))}}
+      if notify && UserDefaults.standard.bool(forKey:"notify"){
+       let n=UNMutableNotificationContent();n.title=name;n.body=state;n.sound = .default
+       UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:id,content:n,trigger:nil),withCompletionHandler:nil)
+      }
+     }else{
+      notify=true
+      if let a=activity{Task{await a.update(content)}}else if (UserDefaults.standard.object(forKey:"pulse") as? Bool ?? true) && ActivityAuthorizationInfo().areActivitiesEnabled{
+       activity=try? Activity<BuildPulse>.request(attributes:BuildPulse(name:name),content:content,pushType:nil)
+      }
      }
-    }.disabled(busy)
-    if busy {ProgressView()}
-    Text(result).font(.caption.monospaced()).textSelection(.enabled)
-   }.navigationTitle("API").textInputAutocapitalization(.never).autocorrectionDisabled().toolbar{Button("Kapat"){dismiss()}}
+     let j=try await GH.call(route+"/jobs?per_page=100")
+     guard token==serial else{return}
+     jobs=j.object["jobs"] as? [Map] ?? []
+     if done {
+      let a=try await GH.call(route+"/artifacts?per_page=100")
+      guard token==serial else{return}
+      artifacts=a.object["artifacts"] as? [Map] ?? [];break
+     }
+     try await Task.sleep(for:.seconds(12))
+    }
+   }catch{if token==serial{message=error.localizedDescription}}
+  }
+ }
+ func get(_ row:Map){
+  guard !working else{return}
+  let route=root+"artifacts/"+str(row,"id")+"/zip"
+  let token=serial;since=Date();working=true;transfer=true
+  task=Task{
+   defer{if serial==token{working=false;transfer=false}}
+   do{
+    try await GH.download(route,str(row,"name"))
+    guard token==serial else{return}
+    scan();tab=1
+   }catch{if serial==token{message=error.localizedDescription}}
   }
  }
 }
