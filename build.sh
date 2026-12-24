@@ -6,7 +6,7 @@ python3 - <<'PY'
 import plistlib,struct,zlib,math
 app="Payload/GlassFlow.app"
 def info(name,path):
- d=dict(CFBundleIdentifier="com.sosymixer.glassflow"+("" if name=="GlassFlow" else ".pulse"),CFBundleName=name,CFBundleDisplayName=name,CFBundleExecutable=name,CFBundlePackageType="APPL" if name=="GlassFlow" else "XPC!",CFBundleVersion="2",CFBundleShortVersionString="1.1",MinimumOSVersion="26.0",UIDeviceFamily=[1],CFBundleSupportedPlatforms=["iPhoneOS"],CFBundleInfoDictionaryVersion="6.0")
+ d=dict(CFBundleIdentifier="com.sosymixer.glassflow"+("" if name=="GlassFlow" else ".pulse"),CFBundleName=name,CFBundleDisplayName=name,CFBundleExecutable=name,CFBundlePackageType="APPL" if name=="GlassFlow" else "XPC!",CFBundleVersion="3",CFBundleShortVersionString="1.2",MinimumOSVersion="26.0",UIDeviceFamily=[1],CFBundleSupportedPlatforms=["iPhoneOS"],CFBundleInfoDictionaryVersion="6.0")
  if name=="GlassFlow":
   d.update(UILaunchScreen={},CFBundleIconFiles=["Icon60"],CFBundleIcons={"CFBundlePrimaryIcon":{"CFBundleIconFiles":["Icon60"]}},NSSupportsLiveActivities=True,UIFileSharingEnabled=True,LSSupportsOpeningDocumentsInPlace=True,UISupportedInterfaceOrientations=["UIInterfaceOrientationPortrait","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"])
  else:d["NSExtension"]={"NSExtensionPointIdentifier":"com.apple.widgetkit-extension"}

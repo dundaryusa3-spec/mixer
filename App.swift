@@ -58,13 +58,50 @@ struct Home:View {
    RadialGradient(colors:[jade.opacity(0.12),.clear],center:.topLeading,startRadius:0,endRadius:360).ignoresSafeArea()
    VStack(spacing:11){
     header
+    VStack(spacing:11){page}.id(m.tab).transition(reveal)
+    navigation
+   }.padding(.horizontal,14).padding(.vertical,6)
+   .animation(motion,value:m.tab)
+   .animation(motion,value:m.working)
+   .animation(motion,value:m.response)
+   .animation(motion,value:m.state)
+   .animation(motion,value:m.parameter)
+   .animation(motion,value:m.panel)
+   .overlay(alignment:.bottom){if confirmed {confirmation.transition(reveal)}}
+  }.tint(jade).buttonStyle(SoftPress()).sensoryFeedback(.selection,trigger:m.tab)
+  .alert("GlassFlow",isPresented:Binding(get:{!m.message.isEmpty},set:{if !$0{m.message=""}})){Button("Tamam"){m.message=""}}message:{Text(m.message)}
+  .task(id:m.completed){
+   guard m.completed>0 else{return}
+   withAnimation(motion){confirmed=true}
+   try? await Task.sleep(for:.seconds(1.8))
+   if !Task.isCancelled{withAnimation(motion){confirmed=false}}
+  }.sensoryFeedback(.success,trigger:m.completed)
+  .sheet(isPresented:$presets){presetList}
+  .onChange(of:m.target.repo){_,_ in m.workflows=[];recent=[]}
+  .onChange(of:m.response){_,_ in search="";searching=false}
+ }
+ @Namespace private var slide
+ @State private var confirmed=false
+ private var motion:Animation?{reduced ? nil:.spring(response:0.36,dampingFraction:0.86)}
+ private var reveal:AnyTransition{
+  if reduced{return .identity}
+  let enter=AnyTransition.offset(x:0,y:12).combined(with:.scale(scale:0.98)).combined(with:.opacity)
+  return .asymmetric(insertion:enter,removal:.opacity)
+ }
+ private var confirmation:some View{
+  Label("İndirme tamamlandı",systemImage:"checkmark.circle.fill")
+   .font(.subheadline.bold()).foregroundStyle(.white).padding(.horizontal,18).padding(.vertical,12)
+   .background(jade.gradient,in:Capsule()).shadow(color:jade.opacity(0.24),radius:10,y:5)
+   .padding(.bottom,78).allowsHitTesting(false)
+ }
+ @ViewBuilder private var page:some View{
     if m.tab==0 {
      address
-     if m.working{waiting}
-     else if m.response {result}
+     if m.working{waiting.transition(reveal)}
+     else if m.response {VStack(spacing:11){result}.transition(reveal)}
      else {
       segments(["Parametre","Headers","Body","Auth"],$m.parameter)
-      ScrollView{form.padding(16)}.scrollDismissesKeyboard(.interactively).pane()
+      ScrollView{form.padding(16).id(m.parameter).transition(reveal)}.scrollDismissesKeyboard(.interactively).pane().transition(reveal)
      }
     }else{
      ScrollView{VStack(alignment:.leading,spacing:15){
@@ -73,6 +110,8 @@ struct Home:View {
       if m.tab==3 {settings}
      }.frame(maxWidth:.infinity,alignment:.leading).padding(16)}.pane()
     }
+ }
+ private var navigation:some View{
     HStack(spacing:1){
      ForEach(0..<4,id:\.self){i in
       Button{
@@ -80,18 +119,14 @@ struct Home:View {
        if i==2 && m.tab != 2 && !m.working {Task{await reload()}}
        m.tab=i
       }label:{
-       VStack(spacing:3){Image(systemName:icons[i]).font(.system(size:21));Text(titles[i]).font(.caption2.bold())}
+       VStack(spacing:3){Image(systemName:icons[i]).font(.system(size:21)).scaleEffect(!reduced && m.tab==i ? 1.09:1);Text(titles[i]).font(.caption2.bold())}
        .frame(maxWidth:.infinity).padding(.vertical,7).foregroundStyle(m.tab==i ? violet:Color.black)
-       .background(violet.opacity(m.tab==i ? 0.11:0),in:Capsule())
+       .background {
+        if m.tab==i {Capsule().fill(violet.opacity(0.12)).matchedGeometryEffect(id:"nav",in:slide)}
+       }
       }
      }
-    }.padding(4).glassEffect().padding(.horizontal,4)
-   }.padding(.horizontal,14).padding(.vertical,6)
-  }.tint(jade).buttonStyle(.plain).sensoryFeedback(.selection,trigger:m.tab)
-  .alert("GlassFlow",isPresented:Binding(get:{!m.message.isEmpty},set:{if !$0{m.message=""}})){Button("Tamam"){m.message=""}}message:{Text(m.message)}
-  .sheet(isPresented:$presets){presetList}
-  .onChange(of:m.target.repo){_,_ in m.workflows=[];recent=[]}
-  .onChange(of:m.response){_,_ in search="";searching=false}
+    }.padding(4).glassEffect().padding(.horizontal,4).animation(motion,value:m.tab)
  }
  @State var recent=[Map]()
  func reload()async{
@@ -151,9 +186,9 @@ struct Home:View {
  func segments(_ labels:[String],_ selected:Binding<Int>)->some View{
   HStack(spacing:0){
    ForEach(labels.indices,id:\.self){i in
-    Button{withAnimation(.snappy){selected.wrappedValue=i}}label:{
+    Button{withAnimation(motion){selected.wrappedValue=i}}label:{
      Text(labels[i]).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.78).frame(maxWidth:.infinity).padding(.vertical,7).foregroundStyle(selected.wrappedValue==i ? Color.black:Color.secondary)
-     .background(.white.opacity(selected.wrappedValue==i ? 1:0),in:Capsule()).shadow(color:.black.opacity(selected.wrappedValue==i ? 0.08:0),radius:3,y:2)
+     .background{if selected.wrappedValue==i {Capsule().fill(.white).matchedGeometryEffect(id:labels[0],in:slide)}}.shadow(color:.black.opacity(selected.wrappedValue==i ? 0.08:0),radius:3,y:2)
     }
    }
   }.padding(3).background(.gray.opacity(0.11),in:Capsule()).overlay(Capsule().stroke(.gray.opacity(0.19)))
@@ -227,7 +262,7 @@ struct Home:View {
       let p=reduced ? Double(i)/3:(t*0.49+Double(i)/3).truncatingRemainder(dividingBy:1)
       Circle().stroke(jade.opacity(0.45*(1-p)),lineWidth:1.2).frame(width:70+p*100,height:70+p*100)
      }
-     Image(systemName:m.transfer ? "arrow.down":"paperplane.fill").font(.title2).foregroundStyle(.white).frame(width:60,height:60).background(jade.gradient,in:Circle()).shadow(color:jade.opacity(0.4),radius:14)
+     Image(systemName:m.transfer ? "arrow.down":"paperplane.fill").offset(y:reduced ? 0:3*sin(t*4)).font(.title2).foregroundStyle(.white).frame(width:60,height:60).background(jade.gradient,in:Circle()).shadow(color:jade.opacity(0.4),radius:14)
     }.frame(height:175)
     Text(m.transfer ? "Dosya indiriliyor…":"Yanıt bekleniyor…").font(.headline)
     Text("\(Int(t*1000)) ms").font(.title3.monospaced().bold()).foregroundStyle(jade)
@@ -277,7 +312,7 @@ struct Home:View {
       Divider()
       Text(search.isEmpty ? payload:payload.components(separatedBy:"\n").filter{$0.localizedCaseInsensitiveContains(search)}.joined(separator:"\n")).font(.system(size:12,design:.monospaced)).textSelection(.enabled)
      }
-    }.frame(maxWidth:.infinity,alignment:.leading).padding(14)
+    }.frame(maxWidth:.infinity,alignment:.leading).padding(14).id(m.panel).transition(reveal)
    }.pane()
   }else{Spacer()}
  }
@@ -288,7 +323,12 @@ struct Home:View {
   if m.action == .history && m.reply?.code==200 {rows(m.runs)}
   else {
    if !m.state.isEmpty {
-    Text(m.state).font(.headline).foregroundStyle(["failure","cancelled","timed_out"].contains(m.state) ? Color.red:Color.primary)
+    HStack(spacing:8){
+     Image(systemName:m.state=="success" ? "checkmark.circle.fill":m.state=="failure" ? "xmark.circle.fill":"clock.fill")
+      .foregroundStyle(m.state=="success" ? jade:m.state=="failure" ? Color.red:violet)
+      .contentTransition(reduced ? .identity : .symbolEffect(.replace))
+     Text(m.state).font(.headline).foregroundStyle(["failure","cancelled","timed_out"].contains(m.state) ? Color.red:Color.primary).id(m.state).transition(reveal)
+    }
    }
    if m.tracking {Button("Takibi durdur"){m.stop()}.foregroundStyle(.secondary)}
    if m.action == .status || m.action == .start {
@@ -376,7 +416,17 @@ struct Home:View {
    Toggle("Sonuç bildirimleri",isOn:$notify).onChange(of:notify){_,v in if v{Task{notify=(try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) ?? false}}}
    Text("Takip uygulama açıkken çalışır. Takibi durdurmak GitHub çalışmasını iptal etmez.").font(.caption).foregroundStyle(.secondary)
    Divider()
-   Text("GlassFlow 1.1").font(.caption.monospaced())
+   Text("GlassFlow 1.2").font(.caption.monospaced())
   }
+ }
+}
+
+struct SoftPress:ButtonStyle{
+ @Environment(\.accessibilityReduceMotion) var reduced
+ func makeBody(configuration:Configuration)->some View{
+  configuration.label
+   .scaleEffect(configuration.isPressed && !reduced ? 0.956:1)
+   .opacity(configuration.isPressed ? 0.78:1)
+   .animation(reduced ? nil:.spring(response:0.23,dampingFraction:0.76),value:configuration.isPressed)
  }
 }

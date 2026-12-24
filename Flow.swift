@@ -78,6 +78,7 @@ enum GH {
  @Published var files=[URL]()
  @Published var tracking=false
  @Published var transfer=false
+ @Published var completed=0
  private var task:Task<Void,Never>?
  private var watch:Task<Void,Never>?
  private var serial=UUID()
@@ -210,7 +211,7 @@ enum GH {
    do{
     try await GH.download(route,str(row,"name"))
     guard token==serial else{return}
-    scan();tab=1
+    scan();tab=1;completed+=1
    }catch{if serial==token{message=error.localizedDescription}}
   }
  }
