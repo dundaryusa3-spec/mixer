@@ -268,6 +268,24 @@ struct MixerSession: ViewModifier {
     @Environment(\.scenePhase) private var phase
     @State private var failed = false
 
+    @concurrent
+    private nonisolated static func syncActivity(_ state: MixerStatus.ContentState?) async -> Bool {
+        guard !Task.isCancelled else { return false }
+        guard let state else {
+            for item in Activity<MixerStatus>.activities {
+                guard !Task.isCancelled else { break }
+                await item.end(nil, dismissalPolicy: .immediate)
+            }
+            return false
+        }
+        guard let current = Activity<MixerStatus>.activities.first(where: {
+            $0.activityState == .active || $0.activityState == .stale
+        }) else { return false }
+        let info = ActivityContent(state: state, staleDate: Date().addingTimeInterval(1800))
+        await current.update(info)
+        return true
+    }
+
     func body(content: Content) -> some View {
         let id = player.current?.id
         let saved = id.flatMap { UserDefaults.standard.array(forKey: "mx.eq." + $0) } != nil
@@ -278,17 +296,10 @@ struct MixerSession: ViewModifier {
             .onChange(of: id, initial: true) { _, _ in player.refreshMixerProfile() }
             .onChange(of: revision) { _, _ in player.refreshMixerProfile() }
             .task(id: "\(live)-\(state)-\(revision)-\(phase)") {
-                guard live, id != nil, ActivityAuthorizationInfo().areActivitiesEnabled else {
-                    for item in Activity<MixerStatus>.activities { await item.end(nil, dismissalPolicy: .immediate) }
-                    return
-                }
-                let info = ActivityContent(state: state, staleDate: Date().addingTimeInterval(1800))
-                // Keep ActivityKit references local to this task, outside SwiftUI state.
-                if let existing = Activity<MixerStatus>.activities.first(where: {
-                    $0.activityState == .active || $0.activityState == .stale
-                }) {
-                    await existing.update(info)
-                } else if phase == .active && state.playing {
+                let enabled = live && id != nil && ActivityAuthorizationInfo().areActivitiesEnabled
+                let updated = await Self.syncActivity(enabled ? state : nil)
+                if !Task.isCancelled, enabled, !updated, phase == .active, state.playing {
+                    let info = ActivityContent(state: state, staleDate: Date().addingTimeInterval(1800))
                     do {
                         _ = try Activity.request(attributes: MixerStatus(session: "Mixer"), content: info, pushType: nil)
                     } catch { failed = true; live = false }
