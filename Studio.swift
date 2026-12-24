@@ -2,6 +2,7 @@ import SwiftUI
 import Combine
 import CoreTransferable
 import AVFoundation
+import AVFAudio
 import ActivityKit
 import PhotosUI
 import UniformTypeIdentifiers
@@ -14,8 +15,8 @@ struct Movie:Transferable{
  }
 }
 func copyIn(_ url:URL)throws->URL{
- let open=url.startAccessingSecurityScopedResource()
- defer{if open{url.stopAccessingSecurityScopedResource()}}
+ let didAccess=url.startAccessingSecurityScopedResource()
+ defer{if didAccess{url.stopAccessingSecurityScopedResource()}}
  let dest=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(url.pathExtension)
  try FileManager.default.copyItem(at:url,to:dest)
  return dest
@@ -74,7 +75,7 @@ func copyIn(_ url:URL)throws->URL{
    let render=try Engine.make(score,width:540)
    let item=AVPlayerItem(asset:render.comp);item.videoComposition=render.video;item.audioMix=render.audio
    player.replaceCurrentItem(with:item)
-   select(min(selected,score.shots.count-1))
+   select(max(0,min(selected,score.shots.count-1)))
   }catch{message=error.localizedDescription}
  }
  func edit(_ change:(inout Score)->Void){
@@ -168,7 +169,12 @@ func copyIn(_ url:URL)throws->URL{
     }
    }
    defer{ticker.cancel();Task{await activity?.end(nil,dismissalPolicy:.immediate)}}
-   try await session.export(to:url,as:.mp4)
+   do {
+    try await session.export(to:url,as:.mp4)
+   } catch {
+    try? FileManager.default.removeItem(at:url)
+    throw error
+   }
    let asset=AVURLAsset(url:url)
    let tracks=try await asset.loadTracks(withMediaType:.video)
    guard let track=tracks.first else{throw Issue("Video kanalı yok.")}

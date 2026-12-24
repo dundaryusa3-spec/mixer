@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import CoreTransferable
 import AVFoundation
 import PhotosUI
 import Translation
@@ -45,7 +47,7 @@ struct Prism:View{
   }.allowsHitTesting(false)
  }
 }
-struct Desk:View{
+@MainActor struct Desk:View{
  @StateObject var s=Studio()
  @State var picker:PhotosPickerItem?
  @State var importer=false
@@ -146,9 +148,9 @@ struct Desk:View{
    }.frame(maxWidth:.infinity,maxHeight:.infinity)
    HStack{
     Text(verbatim:stamp(drag ?? s.position))
-    Slider(value:Binding(get:{drag ?? min(s.position,max(0.01,score.total))},set:{drag=$0}),in:0...max(0.01,score.total)){moving in
+    Slider(value:Binding<Double>(get:{drag ?? min(s.position,max(0.01,score.total))},set:{drag=$0}),in:0...max(0.01,score.total),onEditingChanged:{moving in
      if moving{s.pause()}else if let value=drag{s.seek(value);drag=nil}
-    }
+    })
     Text(stamp(score.total)).foregroundStyle(.secondary)
    }.font(.system(.caption,design:.monospaced))
    timeline(score)

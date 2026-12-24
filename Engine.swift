@@ -1,4 +1,6 @@
+import Foundation
 import UIKit
+import AVFAudio
 import AVFoundation
 import CoreImage
 import Vision
@@ -57,7 +59,7 @@ enum Scout {
   gen.maximumSize=CGSize(width:320,height:320);gen.appliesPreferredTrackTransform=true
   gen.requestedTimeToleranceAfter=mediaTime(0.18);gen.requestedTimeToleranceBefore=mediaTime(0.18)
   var frames=[Frame](),prev=[UInt8]()
-  let n=min(180,max(1,Int(length/0.85)))
+  let n=min(180,max(1,Int(min(length/0.85,180))))
   for i in 0..<n{
    try Task.checkCancellation()
    progress(Double(i+1)/Double(n))
@@ -127,7 +129,8 @@ enum Scout {
    let duration=min(goal-cursor,boundary-cursor)
    let start=max(0,min(f.second-0.25,length-duration))
    if result.contains(where:{start<$0.start+$0.length && start+duration>$0.start}){continue}
-   let later=frames.min{abs($0.second-start-duration)<abs($1.second-start-duration)}
+   let stop:Double=start+duration
+   let later:Frame?=frames.min{left,right in abs(left.second-stop) < abs(right.second-stop)}
    result.append(Shot(start:start,length:duration,focus:f.center,pan:later?.center ?? f.center,image:f.thumb))
    cursor+=duration
   }
@@ -174,7 +177,10 @@ enum Engine{
    let curve:[Double]=score.fx.contains(0) ? [0.15,0.25,0.40,0.20] : score.fx.contains(6) ? [0.33,0.17,0.17,0.33]:[1]
    for (i,fraction) in curve.enumerated(){
     let piece=shot.length/Double(curve.count)
-    let range=CMTimeRange(start:mediaTime(shot.start+piece*Double(i)),duration:mediaTime(piece))
+    let first=mediaTime(shot.start+piece*Double(i))
+    let last=min(CMTimeRangeGetEnd(source.timeRange),mediaTime(shot.start+piece*Double(i+1)))
+    guard last > first else{throw Issue("Klip video süresini aşıyor.")}
+    let range=CMTimeRange(start:first,end:last)
     let time=mediaTime(shot.duration*fraction)
     let placed=CMTimeRange(start:at,duration:range.duration)
     try track.insertTimeRange(range,of:source,at:at)
