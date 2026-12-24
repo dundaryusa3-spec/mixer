@@ -169,3 +169,11 @@ extension Player {
         TransitionDSP.setMixerEffects(f)
     }
 }
+
+extension Player {
+    public func loopChorus(start: Double, end: Double) -> Bool {
+        guard canLoopBestPart, start.isFinite, end.isFinite, start >= 0, end <= duration, end - start >= 2 else { return false }
+        resetBestPart(rearm: false)
+        return activateBestPart(BestPart(start: start, end: end))
+    }
+}

@@ -22,6 +22,8 @@ struct FullPlayerView: View {
     @AppStorage("mx.oled") private var oled = false
     @AppStorage("mx.save") private var saving = false
     @AppStorage("mx.length") private var length = 16
+    @State private var mirror = false
+    @State private var chorusMap = false
     @State private var showingOptions = false
     @State private var lastTouch = Date()
     @State private var hidden = false
@@ -86,6 +88,8 @@ struct FullPlayerView: View {
                 if !Task.isCancelled { hidden = true }
             }
         }
+        .fullScreenCover(isPresented: $mirror) { MixerMirror().appEnvironment(app) }
+        .sheet(isPresented: $chorusMap) { MixerChorusMap().appEnvironment(app) }
         .sheet(isPresented: $showingOptions) {
             NavigationStack { MixerOptions() }.appEnvironment(app)
         }
@@ -228,6 +232,8 @@ struct FullPlayerView: View {
                 .accessibilityLabel(liked ? "Remove from Liked Songs" : "Add to Liked Songs")
                 .onChange(of: liked) { _, _ in MixerChoice.touch() }
                 Menu {
+                    Button("Ekran Yansıtma", systemImage: "rectangle.on.rectangle") { mirror = true }
+                    Button("Nakarat haritası", systemImage: "waveform.path") { chorusMap = true }
                     Button("Mixer ayarları", systemImage: "gearshape") { showingOptions = true }
                     Menu("Best Part Loop", systemImage: "repeat") {
                         Button("Buradan \(length) sn") { _ = player.loopFromHere(length: Double(length)) }
