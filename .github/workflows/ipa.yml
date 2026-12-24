@@ -1,16 +1,18 @@
 name: Mixer iPhone
 on:
   push:
-    branches: [ios-mixer-chat]
+    branches: [ios-mixer-chat-intel15]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: mixer-ios-intel-26-${{ github.ref }}
+  group: mixer-ios-intel-15-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   iphone:
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
@@ -19,12 +21,12 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Require Intel macOS 26
+      - name: Require Intel macOS 15 with Xcode 26.3
         run: |
           sw_vers
           uname -m
           test "$(uname -m)" = x86_64
-          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 15
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
       - name: Verify assistant commands and player integration
