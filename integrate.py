@@ -203,7 +203,8 @@ if 'func setMixerMorphEQ' not in (root/player).read_text():
         TransitionDSP.setEqualizer(gains)
     }
     public var mixerSpectrum: SIMD3<Float> {''')
-    edit(player,'        let item = AVPlayerItem(asset: asset)','''        if let saved = UserDefaults.standard.array(forKey:"mixer.eq.gains") as? [Double], saved.count == 10 {
+    edit(player,'        let item = AVPlayerItem(asset: asset)','''        let songGains = current.flatMap { UserDefaults.standard.array(forKey: "mx.eq." + $0.id) as? [Double] }
+        if let saved = songGains ?? (UserDefaults.standard.array(forKey:"mixer.eq.gains") as? [Double]), saved.count == 10 {
             TransitionDSP.setEqualizer(saved.map(Float.init))
         }
         let item = AVPlayerItem(asset: asset)''')
@@ -263,7 +264,54 @@ if 'func setMixerGraphicEQ' not in (root/player).read_text():
         TransitionDSP.setMastering(defaults.bool(forKey:"mixer.pro") && (defaults.object(forKey:"mixer.max.master") == nil || defaults.bool(forKey:"mixer.max.master")))
         let item = AVPlayerItem(asset: asset)''')
 if 'static func setMastering' not in (root/dsp).read_text():
-    edit(dsp,'    static func setEqualizer(_ gains: [Float]) {','''    private static let mastering = OSAllocatedUnfairLock(initialState: false)
+    edit(dsp, '        applyEqualizer(buffers, frames: frames)', '        applyEqualizer(buffers, frames: frames)\n        shapeMixer(buffers, frames)')
+    edit(dsp,'    static func setEqualizer(_ gains: [Float]) {','''    private static let effects = OSAllocatedUnfairLock(initialState: SIMD4<Float>.zero)
+    static func setMixerEffects(_ values: SIMD4<Float>) { effects.withLock { $0 = values } }
+    private var shape = SIMD4<Float>.zero
+    private var lows = SIMD2<Float>.zero
+    private var mids = SIMD2<Float>.zero
+    private var highs = SIMD2<Float>.zero
+    private var nightGain: Float = 1
+    private func shapeMixer(_ buffers: UnsafeMutableBufferPointer<AudioBuffer>, _ frames: Int) {
+        if let next = Self.effects.withLockIfAvailable({ $0 }) { shape = next }
+        guard shape != .zero, !buffers.isEmpty, frames > 0 else { return }
+        let split = buffers.count == 2
+        let channels = Int(buffers[0].mNumberChannels)
+        guard (split && channels == 1 && buffers[1].mNumberChannels == 1) ||
+              (buffers.count == 1 && (channels == 1 || channels == 2)),
+              let a = buffers[0].mData?.assumingMemoryBound(to: Float.self) else { return }
+        let b = split ? buffers[1].mData?.assumingMemoryBound(to: Float.self) : nil
+        if split && b == nil { return }
+        var n = min(frames, Int(buffers[0].mDataByteSize) / (4 * channels))
+        if split { n = min(n, Int(buffers[1].mDataByteSize) / 4) }
+        let rate = Float(sampleRate)
+        let lo: Float = 1 - exp(-754 / rate)
+        let mid: Float = 1 - exp(-2513 / rate)
+        let hi: Float = 1 - exp(-21991 / rate)
+        let release: Float = 1 - exp(-7 / rate)
+        for i in 0..<n {
+            let j = i * channels
+            let l = a[j], r = b?[i] ?? a[j + channels - 1]
+            let pair = SIMD2<Float>(l.isFinite ? l : 0, r.isFinite ? r : 0)
+            lows += (pair - lows) * lo
+            mids += (pair - mids) * mid
+            highs += (pair - highs) * hi
+            let voice = ((highs.x - mids.x) + (highs.y - mids.y)) * (0.27 * shape.y)
+            let side = (pair.x - pair.y) * (0.16 * shape.z)
+            var out = pair + lows * (0.65 * shape.x)
+            out += SIMD2<Float>(voice + side, voice - side)
+            if shape.w > 0 {
+                let level = max(abs(out.x), abs(out.y))
+                let target = level > 0.18 ? pow(0.18 / level, Float(0.72)) : 1
+                nightGain += (target - nightGain) * (target < nightGain ? lo : release)
+                out *= nightGain
+            }
+            a[j] = min(1, max(-1, out.x))
+            if let b { b[i] = min(1, max(-1, out.y)) }
+            else if channels == 2 { a[j + 1] = min(1, max(-1, out.y)) }
+        }
+    }
+    private static let mastering = OSAllocatedUnfairLock(initialState: false)
     private var masterActive = false
     static func setMastering(_ enabled: Bool) { mastering.withLock { $0 = enabled } }
 
@@ -294,7 +342,9 @@ if 'func updateMixerAdaptive' not in (root/player).read_text():
     edit(player,'    private func periodicTick() {','''    private var mixerAdaptiveActive = false
     private var mixerAdaptiveSpectrum = SIMD3<Double>.zero
     private func updateMixerAdaptive() {
+        updateMixerEffects()
         let d = UserDefaults.standard
+        if let id = current?.id, d.object(forKey: "mx.eq." + id) != nil { return }
         let enabled = d.bool(forKey:"mixer.pro")
         setMixerMastering(d.object(forKey:"mixer.max.master") == nil || d.bool(forKey:"mixer.max.master"))
         guard !d.bool(forKey:"mixer.max.graphic") else { mixerAdaptiveActive = false; return }
@@ -410,6 +460,7 @@ if 'func decode(_ url: URL, limit: TimeInterval?, from start:' not in (root/anal
 
 if 'var bestPart: BestPart?' not in (root/player).read_text():
     edit(player, '    public private(set) var current: Song?', '''    public private(set) var current: Song?
+    @ObservationIgnored private var mixerRepeats = 0
     public private(set) var bestPart: BestPart?
     public private(set) var findingBestPart = false
     public private(set) var bestPartUnavailable = false
@@ -468,3 +519,63 @@ if 'BestPartLoopControl()' not in (root/now).read_text():
 
 from Luma import merge
 merge.apply(root)
+
+# Mixer iPhone options, widgets and audio controls.
+shutil.copyfile("Features/MixerStatus.swift", root/"Shared/MixerStatus.swift")
+shutil.copyfile("Features/MixerIslandWidget.swift", root/"KodaWidgets/MixerIslandWidget.swift")
+widgets = 'KodaWidgets/KodaWidgets.swift'
+if 'MixerIslandWidget()' not in (root/widgets).read_text():
+    edit(widgets, '        DownloadActivityWidget()', '        MixerIslandWidget()\n        DownloadActivityWidget()')
+pref = 'Koda/Screens/SettingsView.swift'
+if 'MixerOptions()' not in (root/pref).read_text():
+    edit(pref, '                    Toggle(isOn: $player.autoplay) {', '''                    #if os(iOS)
+                    NavigationLink { MixerOptions() } label: {
+                        SettingLabel("Mixer", systemImage: "slider.horizontal.3", tint: .indigo)
+                    }
+                    #endif
+                    Toggle(isOn: $player.autoplay) {''')
+mini = 'Koda/Player/MiniPlayer.swift'
+if 'BestPartLoopOptions()' not in (root/mini).read_text():
+    edit(mini, '            .gesture(swipe)', '''            .gesture(swipe)
+            #if os(iOS)
+            .contextMenu {
+                Button("Önceki", systemImage: "backward.fill") { player.previous() }
+                Button(player.wantsToPlay ? "Duraklat" : "Oynat", systemImage: "playpause.fill") {
+                    player.togglePlayPause(from: "Mixer mini player")
+                }
+                Button("Sonraki", systemImage: "forward.fill") { player.next() }
+                Menu("Best Part Loop", systemImage: "repeat") { BestPartLoopOptions() }
+            }
+            #endif''')
+
+# Generate two opaque, single-size alternate icon sets using only the Python standard library.
+import json, struct, zlib
+icons = root/"Luma/MixerIcons.xcassets"
+icons.mkdir(exist_ok=True)
+meta = {"info":{"author":"xcode","version":1}}
+(icons/"Contents.json").write_text(json.dumps(meta))
+def chunk(tag, data):
+    return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data))
+for name, base, glow in [('MixerNight',(6,8,22),(32,68,96)),('MixerCoral',(149,19,75),(255,113,65))]:
+    folder=icons/(name+".appiconset")
+    folder.mkdir(exist_ok=True)
+    rows=bytearray()
+    for y in range(1024):
+        t=(1023-y)/1023
+        bg=bytes(round(a+(b-a)*t) for a,b in zip(base,glow))
+        line=bytearray(bg*1024)
+        for x,h in [(232,102),(372,251),(512,145),(652,251),(792,102)]:
+            delta=max(0,abs(y-512)-h)
+            if delta<=48:
+                r=int((48**2-delta**2)**0.5)
+                line[(x-r)*3:(x+r+1)*3]=bytes([248,250,255])*(2*r+1)
+        rows.append(0)
+        rows.extend(line)
+    png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack(">IIBBBBB",1024,1024,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(rows))+chunk(b'IEND',b'')
+    (folder/"Icon.png").write_bytes(png)
+    (folder/"Contents.json").write_text(json.dumps(dict(meta,images=[dict(filename="Icon.png",idiom="universal",platform="ios",size="1024x1024")])))
+projectfile=root/'Luma.xcodeproj/project.pbxproj'
+pbx=projectfile.read_text()
+if 'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES' not in pbx:
+    pbx=pbx.replace('ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;', 'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;\n\t\t\t\tASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "MixerNight MixerCoral";')
+    projectfile.write_text(pbx)

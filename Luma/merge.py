@@ -79,20 +79,60 @@ def player(root):
     source = source[:a] + old + '''    }
 
     #if os(iOS)
+    @AppStorage("mx.karaoke") private var mixerKaraoke = false
+    @AppStorage("mx.revision") private var mixerRevision = 0
     @AppStorage("luma.lyrics.animation") private var animation: String = "pendolo"
     #endif
 
     var body: some View {
         Group {
             #if os(iOS)
-            FoliaLyrics(lines: lines, offset: offset, mode: FoliaAnimations.normalized(animation), extra: extra) { line in
+            let _ = mixerRevision
+            if mixerKaraoke {
+                scrollingLyrics
+            } else {
+            FoliaLyrics(lines: lines, offset: offset, mode: MixerChoice.animation(player.current?.id, animation), extra: extra) { line in
                 if let song = player.current { shareFrom = ShareStart(line: line.id, song: song) }
+            }
             }
             #else
             scrollingLyrics
             #endif
         }
 ''' + source[b:]
+    source = source.replace('    @State private var language: String?', '''    @AppStorage("mx.tr") private var mixerTurkish = false
+    @State private var language: String?''')
+    source = source.replace('return code != Locale.current.language.languageCode', 'return code != (mixerTurkish ? Locale.Language(identifier: "tr").languageCode : Locale.current.language.languageCode)')
+    source = source.replace('identifier: language), target: nil)', 'identifier: language), target: mixerTurkish ? Locale.Language(identifier: "tr") : nil)')
+    source = source.replace('        .onChange(of: app.settings.lyricsExtra)', '''        .onChange(of: mixerTurkish) {
+            translations = [:]
+            translating = nil
+            updateTranslation()
+        }
+        .onChange(of: app.settings.lyricsExtra)''')
+    source = source.replace('private var voice: LyricVoice { style.duetSides && line.voice == .duet ? .duet : .lead }', '''private var voice: LyricVoice {
+        switch UserDefaults.standard.integer(forKey: "mx.align") {
+        case 1: .lead
+        case 2: .together
+        case 3: .duet
+        default: style.duetSides && line.voice == .duet ? .duet : .lead
+        }
+    }''')
+    source = source.replace('var font: Font { .system(size: fontSize, weight: clockwork ? .light : .bold) }', '''var font: Font {
+        if clockwork { return .system(size: fontSize, weight: .light) }
+        let face: Font.Design = switch UserDefaults.standard.integer(forKey: "mx.font") {
+        case 1: .rounded
+        case 2: .serif
+        case 3: .monospaced
+        default: .default
+        }
+        let weight: Font.Weight = switch UserDefaults.standard.integer(forKey: "mx.weight") {
+        case 1: .regular
+        case 2: .medium
+        default: .bold
+        }
+        return .system(size: fontSize, weight: weight, design: face)
+    }''')
     file.write_text(source)
 
 

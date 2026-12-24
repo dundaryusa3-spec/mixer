@@ -62,6 +62,7 @@ extension Player {
         loopItem = ObjectIdentifier(item)
         loopOriginalEnd = item.forwardPlaybackEndTime
         avPlayer.actionAtItemEnd = .pause
+        mixerRepeats = 0
         bestPart = part
         seekBestPart(to: part.start)
         return true
@@ -100,7 +101,18 @@ extension Player {
     private func restartBestPart(_ item: ObjectIdentifier) -> Bool {
         guard let part = bestPart, loopItem == item,
               avPlayer.currentItem.map(ObjectIdentifier.init) == item else { return false }
-        if loopSeek == nil { seekBestPart(to: part.start) }
+        if loopSeek == nil {
+            let limit = UserDefaults.standard.integer(forKey: "mx.repeat")
+            if limit > 0 && mixerRepeats >= limit {
+                resetBestPart(rearm: true)
+                if part.end >= duration - 0.1 { return false }
+                seek(to: part.end)
+                if wantsToPlay { resume() }
+                return true
+            }
+            mixerRepeats += 1
+            seekBestPart(to: part.start)
+        }
         return true
     }
 
@@ -123,5 +135,37 @@ extension Player {
             avPlayer.actionAtItemEnd = stopsAtEndOfSong ? .pause : .advance
             if rearm { armCrossfade() }
         }
+    }
+}
+
+extension Player {
+    public func mixerWave() async -> [Float] {
+        guard let id = current?.id else { return [] }
+        let file = currentStream.flatMap { $0.videoId == id && $0.url.isFileURL ? $0.url : nil }
+        return await autoMixAnalyzer().waveform(id: id, local: file, duration: duration)
+    }
+
+    public func saveMixerProfile(_ id: String) {
+        let d = UserDefaults.standard
+        let gains = d.array(forKey: "mixer.eq.gains") as? [Double] ?? Array(repeating: 0, count: 10)
+        guard [10,31].contains(gains.count) else { return }
+        d.set(gains, forKey: "mx.eq." + id)
+        refreshMixerProfile()
+    }
+
+    public func refreshMixerProfile() {
+        let d = UserDefaults.standard
+        let global = d.array(forKey: "mixer.eq.gains") as? [Double] ?? equalizer.gains.map(Double.init)
+        let personal = current.flatMap { d.array(forKey: "mx.eq." + $0.id) as? [Double] }
+        let gains = personal ?? global
+        TransitionDSP.setEqualizer(gains.map(Float.init))
+        updateMixerEffects()
+    }
+
+    private func updateMixerEffects() {
+        let d = UserDefaults.standard
+        let f = SIMD4<Float>(d.float(forKey:"mx.bass"), d.float(forKey:"mx.vocal"),
+                             d.float(forKey:"mx.stereo"), d.bool(forKey:"mx.night") ? 1 : 0)
+        TransitionDSP.setMixerEffects(f)
     }
 }

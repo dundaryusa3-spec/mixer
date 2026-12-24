@@ -37,6 +37,7 @@ struct LumaApp: App {
             RootView()
                 .accessibilityIdentifier("luma.content")
                 .appEnvironment(container)
+                .modifier(MixerSession(player: container.player))
                 .preferredColorScheme(container.settings.theme.colorScheme)
                 .task(id: IntentsIndexKey(container.library)) {
                     IntentsIndex.update(container)

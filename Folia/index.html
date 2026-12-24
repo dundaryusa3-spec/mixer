@@ -15,6 +15,30 @@
 <body>
   <div id="root"></div>
   <script>
+    // Coalesce callbacks on the same display tick. Keep RAF cancellation intact.
+    const nativeFrame = window.requestAnimationFrame.bind(window);
+    const pendingFrames = new Map();
+    let lastFrame = -Infinity, scheduled = false, nextID = 1;
+    function flush(now) {
+      scheduled = false;
+      const fps = Number(document.documentElement.dataset.fps || 60);
+      if (now - lastFrame >= 1000 / fps - 1) {
+        lastFrame = now;
+        const callbacks = Array.from(pendingFrames.entries());
+        for (const [id, fn] of callbacks) {
+          if (!pendingFrames.delete(id)) continue;
+          try { fn(now); } catch (error) { window.reportError(error); }
+        }
+      }
+      if (!scheduled && pendingFrames.size) { scheduled = true; nativeFrame(flush); }
+    }
+    window.requestAnimationFrame = fn => {
+      const id = nextID++;
+      pendingFrames.set(id, fn);
+      if (!scheduled) { scheduled = true; nativeFrame(flush); }
+      return id;
+    };
+    window.cancelAnimationFrame = id => { pendingFrames.delete(id); };
     // Some custom WKURLSchemeHandler origins deny access before Folia's stores initialize.
     for (const name of ['localStorage', 'sessionStorage']) {
       try {
