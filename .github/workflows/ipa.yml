@@ -1,4 +1,4 @@
-name: Mixer iPhone - GitHub Macs
+name: Mixer iPhone - macos-26 / 26.6
 on:
   push:
     branches: [ios-mixer-github-six]
@@ -6,18 +6,8 @@ permissions:
   contents: read
 jobs:
   iphone:
-    name: IPA / ${{ matrix.runner }} / ${{ matrix.toolchain }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: macos-26, toolchain: '26.6' }
-          - { runner: macos-15, toolchain: '26.3' }
-          - { runner: macos-26-intel, toolchain: default }
-          - { runner: macos-15-intel, toolchain: '26.3' }
-          - { runner: xcode-27, toolchain: default }
-          - { runner: macos-latest, toolchain: '26.5' }
-    runs-on: ${{ matrix.runner }}
+    name: IPA / macos-26 / 26.6
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
@@ -28,7 +18,7 @@ jobs:
           node-version: '24'
       - name: Compile arm64 and package Mixer
         env:
-          TOOLCHAIN_VERSION: ${{ matrix.toolchain }}
+          TOOLCHAIN_VERSION: '26.6'
         run: |
           if [[ "$TOOLCHAIN_VERSION" != default ]]; then
             export DEVELOPER_DIR="/Applications/Xcode_${TOOLCHAIN_VERSION}.app/Contents/Developer"
@@ -36,7 +26,7 @@ jobs:
           bash build.sh
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: Mixer-iPhone-${{ matrix.runner }}-${{ matrix.toolchain }}
+          name: Mixer-iPhone-macos-26-26.6
           path: Mixer-Luma.ipa
           if-no-files-found: error
           compression-level: 0

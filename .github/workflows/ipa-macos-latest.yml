@@ -1,0 +1,32 @@
+name: Mixer iPhone - macos-latest / 26.5
+on:
+  push:
+    branches: [ios-mixer-github-six]
+permissions:
+  contents: read
+jobs:
+  iphone:
+    name: IPA / macos-latest / 26.5
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Compile arm64 and package Mixer
+        env:
+          TOOLCHAIN_VERSION: '26.5'
+        run: |
+          if [[ "$TOOLCHAIN_VERSION" != default ]]; then
+            export DEVELOPER_DIR="/Applications/Xcode_${TOOLCHAIN_VERSION}.app/Contents/Developer"
+          fi
+          bash build.sh
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Mixer-iPhone-macos-latest-26.5
+          path: Mixer-Luma.ipa
+          if-no-files-found: error
+          compression-level: 0
