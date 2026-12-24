@@ -11,20 +11,27 @@ enum FoliaAnimations {
 }
 
 struct FoliaPlayerScene: View {
+    @Environment(Player.self) private var player
+    @AppStorage("mx.revision") private var revision = 0
+    @AppStorage("mx.oled") private var oled = false
     @AppStorage("luma.lyrics.animation") private var mode = "pendolo"
 
     var body: some View {
-        FoliaLyrics(lines: [], offset: 0, mode: FoliaAnimations.normalized(mode),
+        let _ = revision
+        if oled { Color.black.ignoresSafeArea() } else {
+        FoliaLyrics(lines: [], offset: 0, mode: MixerChoice.animation(player.current?.id, mode),
                     extra: { _ in nil }, share: { _ in }, backdropOnly: true)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay { Color.black.opacity(0.18) }
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+        }
     }
 }
 
 private struct VocalCue: View {
+    let progress: Double
     let position: Double
     let remaining: Double
     let still: Bool
@@ -36,7 +43,8 @@ private struct VocalCue: View {
                 let phase = position * 4.4 - Double(i) * 1.04
                 let pulse = still ? 0.65 : pow((1.0 + cos(phase)) * 0.5, 3.0)
                 Circle()
-                    .fill(.white)
+                    .fill(Color.white.opacity(progress * 3 >= Double(i + 1) ? 1 : 0.24))
+                    .overlay { Circle().trim(from: 0, to: min(1, max(0, progress * 3 - Double(i)))).stroke(.white, lineWidth: 1.5).rotationEffect(.degrees(-90)) }
                     .frame(width: 9, height: 9)
                     .shadow(color: .white.opacity(0.55 * pulse), radius: 7)
                     .shadow(color: .black.opacity(0.45), radius: 3)
@@ -77,7 +85,7 @@ struct FoliaStyleMenu: View {
         }
         .accessibilityLabel("Lyrics animation")
         .accessibilityValue(Text(verbatim: mode.capitalized))
-        .sensoryFeedback(.selection, trigger: mode)
+        .onChange(of: mode) { _, _ in MixerChoice.touch() }
     }
 }
 
@@ -146,6 +154,10 @@ struct FoliaLyrics: View {
     let extra: (LyricLine) -> String?
     let share: (LyricLine) -> Void
     var backdropOnly = false
+    @AppStorage("mx.fps") private var fps = 60
+    @AppStorage("mx.save") private var saving = false
+    @AppStorage("mx.light") private var light = 1.0
+    @AppStorage("mx.speed") private var speed = 1.0
     @Environment(AppModel.self) private var app
     @Environment(Player.self) private var player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -158,10 +170,10 @@ struct FoliaLyrics: View {
         let song = player.current
         let request = LumaSleeveRequest(song?.artwork)
         let coverURL = request.hero
-        let config = FoliaConfig(backdropOnly: backdropOnly, mode: mode, title: song?.title ?? "", artist: song?.artistLine ?? "",
+        let config = FoliaConfig(fps: saving ? 30 : fps, speed: backdropOnly ? speed : 1, backdropOnly: backdropOnly, mode: mode, title: song?.title ?? "", artist: song?.artistLine ?? "",
                                  album: song?.album?.title ?? "", cover: coverFor == coverURL ? cover : nil,
                                  duration: player.duration, lines: lines, extras: lines.map(extra),
-                                 reduced: reduceMotion || !app.settings.lyricsMotion,
+                                 reduced: reduceMotion || !app.settings.lyricsMotion || saving,
                                  daylight: !backdropOnly && scheme == .light,
                                  scale: Double(LyricsStyle(app.settings).fontSize / 30))
         let breaks = vocalBreaks(lines, duration: player.duration, offset: offset)
@@ -179,6 +191,7 @@ struct FoliaLyrics: View {
                                 bands: player.mixerSpectrum,
                                 seek: { player.seek(to: max(0, $0 + offset)) },
                                 failure: { failed = mode })
+                        .brightness(backdropOnly ? (light - 1) * 0.4 : 0)
                         .modifier(LyricEdgeBlend(backdrop: backdropOnly))
                         .overlay(alignment: .bottomTrailing) {
                             if !waiting, let current, lines.indices.contains(current) {
@@ -201,7 +214,7 @@ struct FoliaLyrics: View {
             }
             .overlay {
                 if let gap, gap.upperBound - gap.lowerBound >= 4.0 {
-                    VocalCue(position: now, remaining: gap.upperBound - now,
+                    VocalCue(progress: (now - gap.lowerBound) / (gap.upperBound - gap.lowerBound), position: now, remaining: gap.upperBound - now,
                              still: reduceMotion || !app.settings.lyricsMotion)
                 }
             }
@@ -228,6 +241,8 @@ private extension ImagePipeline {
 }
 
 private struct FoliaConfig: Equatable {
+    let fps: Int
+    let speed: Double
     let backdropOnly: Bool
     let mode, title, artist, album: String
     let cover: String?
@@ -258,7 +273,7 @@ private struct FoliaConfig: Equatable {
         }
         return ["title": title, "artist": artist, "album": album, "cover": cover ?? "",
                 "duration": duration.isFinite ? duration : 0, "mode": mode, "reduceMotion": reduced,
-                "backdropOnly": backdropOnly, "fontScale": scale, "daylight": daylight, "lines": content]
+                "fps": fps, "speed": speed, "backdropOnly": backdropOnly, "fontScale": scale, "daylight": daylight, "lines": content]
     }
 }
 

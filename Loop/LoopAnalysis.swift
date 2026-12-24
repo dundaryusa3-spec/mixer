@@ -67,3 +67,38 @@ extension AutoMixAnalyzer {
         return BestPart.detect(track, duration: duration)
     }
 }
+
+extension AutoMixAnalyzer {
+    func waveform(id: String, local: URL?, duration: Double) async -> [Float] {
+        guard duration.isFinite, duration > 0 else { return [] }
+        var levels: [Float] = []
+        if let track = memory[id] ?? load(id), !track.envelope.isEmpty {
+            levels = track.envelope
+        } else {
+            guard let url = local ?? store?.completeStream(id)?.url, url.isFileURL else { return [] }
+            store?.beginUse(id)
+            defer { store?.endUse(id) }
+            var offset = 0.0
+            while offset < duration {
+                let span = min(60.0, duration - offset)
+                if span < 0.1 { break }
+                guard !Task.isCancelled, let chunk = try? await Self.decode(url, limit: span, from: offset),
+                      !chunk.isEmpty else { return [] }
+                let strideSize = max(1, chunk.count / max(1, Int(span * 10)))
+                for i in stride(from: 0, to: chunk.count, by: strideSize) {
+                    let end = min(i + strideSize, chunk.count)
+                    let rms = (chunk[i..<end].reduce(Float.zero) { $0 + $1 * $1 } / Float(end - i)).squareRoot()
+                    levels.append(20 * log10(max(0.00001, rms)))
+                }
+                offset += span
+            }
+        }
+        guard !levels.isEmpty else { return [] }
+        return (0..<92).map { i in
+            let a = i * levels.count / 92
+            let b = max(a + 1, (i + 1) * levels.count / 92)
+            let peak = levels[a..<b].max() ?? -60
+            return min(1, max(0.05, (peak + 50) / 48))
+        }
+    }
+}

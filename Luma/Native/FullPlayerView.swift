@@ -17,6 +17,16 @@ struct FullPlayerView: View {
     private var clockwork: Bool { true }
     @Binding var panel: NowPlayingView.Panel
     let close: () -> Void
+    @AppStorage("mx.glass") private var glass = true
+    @AppStorage("mx.hide") private var autoHide = false
+    @AppStorage("mx.oled") private var oled = false
+    @AppStorage("mx.save") private var saving = false
+    @AppStorage("mx.length") private var length = 16
+    @State private var showingOptions = false
+    @State private var lastTouch = Date()
+    @State private var hidden = false
+    @State private var hasMotion = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var showEQ = false
     @State private var focusLyrics = false
 
@@ -35,10 +45,13 @@ struct FullPlayerView: View {
             let size = CGSize(width: proxy.size.width, height: proxy.size.height + top + bottom)
             let layout = ImmersivePlayerMetrics(size: size, topInset: top, bottomInset: bottom)
             ZStack {
-                PlayerBackdrop()
-                    .frame(width: size.width, height: size.height)
-                    .overlay { FoliaPlayerScene() }
-                    .allowsHitTesting(false)
+                if oled { Color.black.ignoresSafeArea() }
+                else {
+                    PlayerBackdrop()
+                        .frame(width: size.width, height: size.height)
+                        .overlay { FoliaPlayerScene() }
+                        .allowsHitTesting(false)
+                }
                 movingArtwork(layout)
                 if focusLyrics && surface == .lyrics {
                     LyricsPanel()
@@ -48,8 +61,11 @@ struct FullPlayerView: View {
                         .overlay(alignment: .topLeading) { FoliaStyleMenu(compact: true).padding(.top, top).padding(.leading, 44) }
                         .overlay(alignment: .topTrailing) { expandButton.padding(.top, top).padding(.trailing, 44) }
                 } else {
-                    controls(layout)
-                    chrome(layout)
+                    controls(layout).opacity(hidden ? 0 : 1).allowsHitTesting(!hidden)
+                    chrome(layout).opacity(hidden ? 0 : 1).allowsHitTesting(!hidden)
+                    if hidden {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { hidden = false; lastTouch = Date() }
+                    }
                 }
             }
             .frame(width: size.width, height: size.height)
@@ -58,7 +74,20 @@ struct FullPlayerView: View {
             .foregroundStyle(.white)
             .tint(.white)
             .environment(\.colorScheme, .dark)
-            .onChange(of: panel) { _, _ in focusLyrics = false }
+            .onChange(of: panel) { _, _ in focusLyrics = false; hidden = false; lastTouch = Date(); MixerChoice.touch() }
+            .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in
+                if autoHide { lastTouch = Date() }
+            })
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: hidden)
+            .task(id: "\(lastTouch.timeIntervalSince1970)-\(autoHide)-\(voiceOver)-\(player.wantsToPlay)-\(showingOptions)-\(showEQ)") {
+                hidden = false
+                guard autoHide, !voiceOver, surface == .player, player.wantsToPlay, !showingOptions, !showEQ else { return }
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                if !Task.isCancelled { hidden = true }
+            }
+        }
+        .sheet(isPresented: $showingOptions) {
+            NavigationStack { MixerOptions() }.appEnvironment(app)
         }
         .sheet(isPresented: $showEQ) { MixerEQPanel().appEnvironment(app) }
         .sensoryFeedback(.selection, trigger: surface)
@@ -70,7 +99,15 @@ struct FullPlayerView: View {
         if surface == .player && full { rect.origin.y = layout.size.height * 0.08 }
         return LumaPlayerArtwork(artwork: player.current?.artwork, playing: player.wantsToPlay,
                                  expanded: surface == .player && full)
+            .overlay {
+                if surface == .player && !saving && !reduceMotion && app.settings.animatedArt != .off {
+                    FullScreenMotionArt(song: player.current, isPlaying: player.wantsToPlay) { hasMotion = $0 }
+                        .opacity(hasMotion ? 1 : 0)
+                        .id(player.current?.id)
+                }
+            }
             .frame(width: rect.width, height: rect.height)
+            .clipped()
             .clipShape(.rect(cornerRadius: surface == .player && full ? 0 : 10, style: .continuous))
             .position(x: rect.midX, y: rect.midY)
             .opacity(focusLyrics ? 0 : 1)
@@ -88,8 +125,8 @@ struct FullPlayerView: View {
                 .opacity(surface == .player ? 1 : 0)
                 .accessibilityHidden(surface != .player)
                 .allowsHitTesting(surface == .player)
-            LumaSeekRow()
-            LumaTransportRow()
+            MixerTimeline()
+            LumaTransportRow().modifier(MixerGlass(active: glass))
             LumaVolumeRow()
             footer
             ZStack {
@@ -189,9 +226,14 @@ struct FullPlayerView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(liked ? "Remove from Liked Songs" : "Add to Liked Songs")
-                .sensoryFeedback(.selection, trigger: liked)
+                .onChange(of: liked) { _, _ in MixerChoice.touch() }
                 Menu {
-                    Menu("Best Part Loop", systemImage: "repeat") { BestPartLoopOptions() }
+                    Button("Mixer ayarları", systemImage: "gearshape") { showingOptions = true }
+                    Menu("Best Part Loop", systemImage: "repeat") {
+                        Button("Buradan \(length) sn") { _ = player.loopFromHere(length: Double(length)) }
+                            .disabled(!player.canLoopBestPart)
+                        BestPartLoopOptions()
+                    }
                     Button("Equalizer", systemImage: "slider.horizontal.3") { showEQ = true }
                     SleepTimerMenu()
                     Menu("Player appearance", systemImage: "photo") {
@@ -229,5 +271,14 @@ struct FullPlayerView: View {
         .frame(width: 44, height: 44)
         .background { Circle().fill(.white.opacity(selected ? 0.86 : 0)).frame(width: 38, height: 38) }
         .frame(maxWidth: .infinity)
+    }
+}
+
+private struct MixerGlass: ViewModifier {
+    let active: Bool
+    func body(content: Content) -> some View {
+        if active {
+            content.glassEffect(.regular, in: Capsule())
+        } else { content }
     }
 }

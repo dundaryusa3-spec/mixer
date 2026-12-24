@@ -37,6 +37,8 @@ type Track = {
     fontScale: number;
     daylight?: boolean;
     backdropOnly?: boolean;
+    speed?: number;
+    fps?: number;
 };
 type Tick = { waiting?: boolean; time: number; index: number; paused: boolean; bass: number; mid: number; high: number };
 type Message = { type: 'ready' } | { type: 'seek'; time: number } | { type: 'error'; message: string };
@@ -161,7 +163,7 @@ function paint() {
                 <VisualizerRenderer
                     mode={mode} visualizerTunings={tunes} background={backdrop ? undefined : {transparent: true, mode: 'common'}}
                     currentTime={currentTime} currentLineIndex={clock.index}
-                    duration={duration} lines={lines} paused={clock.paused}
+                    duration={duration * (track.speed ?? 1)} lines={lines} paused={clock.paused}
                     audioPower={audioPower} audioBands={audioBands}
                     seed={seed} songTitle={title} songArtist={artist} songAlbum={album}
                     coverUrl={cover || null} theme={palette} subtitleTheme={palette} isDaylight={!!track.daylight}
@@ -181,8 +183,8 @@ function animate(now: number) {
     if (clock.paused || !track || document.hidden) return;
     // Never run far ahead of the native decoder if the network stalls or WebKit resumes.
     const age = Math.max(0, (now - anchor) / 1000);
-    const t = clock.time + Math.min(0.25, age);
-    currentTime.set(track.duration > 0 ? Math.min(t, track.duration) : t);
+    const t = (clock.time + Math.min(0.25, age)) * (track.speed ?? 1);
+    currentTime.set(track.backdropOnly || !track.duration ? t : Math.min(t, track.duration));
     const k = 1 - Math.exp(-Math.max(0, now - last) / 45);
     last = now;
     const mix = (value: number, target: number) => value + ((age > 0.25 ? 0 : level(target)) - value) * k;
@@ -207,11 +209,11 @@ window.mixerTick = tick => {
     if (clock.paused) {
         cancelAnimationFrame(frame);
         frame = 0;
-        currentTime.set(clock.time);
+        currentTime.set(clock.time * (track.speed ?? 1));
         audioPower.set(0);
         for (const band of [audioBands.bass, audioBands.lowMid, audioBands.mid, audioBands.vocal, audioBands.treble]) band.set(0);
     } else if (!frame && !document.hidden) {
-        currentTime.set(clock.time);
+        currentTime.set(clock.time * (track.speed ?? 1));
         last = anchor;
         frame = requestAnimationFrame(animate);
     }
@@ -222,6 +224,7 @@ window.mixerLoad = next => {
         if (!['diorama', 'pendolo', 'lumiere', 'hanabi'].includes(next.mode)) next = { ...next, mode: 'pendolo' };
         const nextLines = lyrics(next);
         track = next;
+        document.documentElement.dataset.fps = String(next.fps ?? 60);
         lines = nextLines;
         revision++;
         delete document.body.dataset.error;
