@@ -10,9 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   iphone:
-    runs-on: macos-15
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
@@ -21,12 +19,13 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Require Apple Silicon with Xcode 26
+      - name: Require Apple Silicon macOS 27 and Xcode 27
         run: |
           sw_vers
           uname -m
           test "$(uname -m)" = arm64
-          test -d "$DEVELOPER_DIR"
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 27
+          xcodebuild -version | grep '^Xcode 27'
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
       - name: Verify assistant commands and player integration
