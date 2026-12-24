@@ -26,7 +26,7 @@ concurrency:
 jobs:
   iphone:
     name: iphone
-    runs-on: ${{ inputs.mac || 'xcode-27' }}
+    runs-on: warp-macos-26-arm64-6x
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
@@ -59,7 +59,7 @@ jobs:
 
   source:
     if: ${{ !inputs.ipa_only && !contains(github.event.head_commit.message, '[ipa-only]') }}
-    runs-on: ubuntu-24.04
+    runs-on: warp-ubuntu-2404-x64-4x
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
