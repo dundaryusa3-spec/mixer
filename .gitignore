@@ -1,6 +1,0 @@
-Source/
-build/
-build.log
-*.ipa
-.mixer-build.*
-__pycache__/

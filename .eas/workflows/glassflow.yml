@@ -1,8 +1,8 @@
-name: Mixer iPhone IPA
+name: GlassFlow iPhone IPA
 
 on:
   push:
-    branches: ['ios-mixer-expo']
+    branches: ['ios-glassflow-expo']
   workflow_dispatch: {}
 
 defaults:
@@ -11,15 +11,15 @@ defaults:
 
 jobs:
   iphone:
-    name: Mixer arm64 IPA for ESign
+    name: GlassFlow arm64 IPA for ESign
     runs_on: macos-medium
     image: macos-tahoe-26.5-xcode-26.6
     steps:
       - uses: eas/checkout
-      - name: Build and package Mixer
+      - name: Build and package GlassFlow
         run: bash build.sh
       - uses: eas/upload_artifact
         with:
           type: other
-          name: Mixer-Luma
-          path: Mixer-Luma.ipa
+          name: GlassFlow
+          path: GlassFlow.ipa
