@@ -266,7 +266,6 @@ struct MixerSession: ViewModifier {
     @AppStorage("mixer.x") private var x = 0.5
     @AppStorage("mixer.y") private var y = 0.5
     @Environment(\.scenePhase) private var phase
-    @State private var activity: Activity<MixerStatus>?
     @State private var failed = false
 
     func body(content: Content) -> some View {
@@ -279,19 +278,19 @@ struct MixerSession: ViewModifier {
             .onChange(of: id, initial: true) { _, _ in player.refreshMixerProfile() }
             .onChange(of: revision) { _, _ in player.refreshMixerProfile() }
             .task(id: "\(live)-\(state)-\(revision)-\(phase)") {
-                let existing = activity ?? Activity<MixerStatus>.activities.first
                 guard live, id != nil, ActivityAuthorizationInfo().areActivitiesEnabled else {
                     for item in Activity<MixerStatus>.activities { await item.end(nil, dismissalPolicy: .immediate) }
-                    activity = nil
                     return
                 }
                 let info = ActivityContent(state: state, staleDate: Date().addingTimeInterval(1800))
-                if let existing, existing.activityState == .active || existing.activityState == .stale {
-                    activity = existing
+                // Keep ActivityKit references local to this task, outside SwiftUI state.
+                if let existing = Activity<MixerStatus>.activities.first(where: {
+                    $0.activityState == .active || $0.activityState == .stale
+                }) {
                     await existing.update(info)
                 } else if phase == .active && state.playing {
                     do {
-                        activity = try Activity.request(attributes: MixerStatus(session: "Mixer"), content: info, pushType: nil)
+                        _ = try Activity.request(attributes: MixerStatus(session: "Mixer"), content: info, pushType: nil)
                     } catch { failed = true; live = false }
                 }
             }
