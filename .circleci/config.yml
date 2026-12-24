@@ -1,10 +1,22 @@
 version: 2.1
 jobs:
-  mixer-ipa:
+  mixer-macos-ipa:
     macos:
       xcode: "26.5"
     resource_class: m4pro.medium
     steps:
+      - run:
+          name: Verify Mac and Xcode
+          command: |
+            set -eu
+            uname -sm
+            if [ "$(uname -s)" != Darwin ]; then
+              echo "Mixer requires the CircleCI macOS executor. No IPA was built." >&2
+              exit 1
+            fi
+            sw_vers
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
       - checkout
       - run:
           name: Build Mixer iPhone IPA
@@ -16,13 +28,15 @@ jobs:
               export PATH="$HOME/mixer-node/node_modules/.bin:$PATH"
             fi
             bash build.sh
+            test -s Mixer-Luma.ipa
+            ls -lh Mixer-Luma.ipa
       - store_artifacts:
           path: Mixer-Luma.ipa
           destination: Mixer-Luma.ipa
 workflows:
   mixer-iphone:
     jobs:
-      - mixer-ipa:
+      - mixer-macos-ipa:
           filters:
             branches:
               only: ios-mixer-circleci
