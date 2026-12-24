@@ -1,0 +1,16 @@
+workflows:
+  mixer-ipa:
+    name: Mixer iPhone IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: "26.5"
+      node: "24"
+    scripts:
+      - name: Build and package Mixer for iPhone
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          bash build.sh
+    artifacts:
+      - Mixer-Luma.ipa
