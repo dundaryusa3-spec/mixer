@@ -1,0 +1,29 @@
+# Manual iPhone builds from Azure DevOps or PipeDeck. Re-sign the IPA with ESign.
+trigger: none
+pr: none
+
+pool:
+  vmImage: 'macOS-26'
+
+jobs:
+  - job: Mixer_iPhone
+    displayName: Mixer iPhone IPA
+    timeoutInMinutes: 55
+    steps:
+      - checkout: self
+        fetchDepth: 1
+        persistCredentials: false
+      - task: UseNode@1
+        inputs:
+          version: '24.x'
+      - bash: |
+          set -euo pipefail
+          xcodebuild -version
+          bash build.sh
+          mkdir -p "$BUILD_ARTIFACTSTAGINGDIRECTORY/ipa"
+          cp Mixer-Luma.ipa "$BUILD_ARTIFACTSTAGINGDIRECTORY/ipa/"
+        workingDirectory: '$(Build.SourcesDirectory)'
+        displayName: Compile arm64 and package Mixer
+      - publish: '$(Build.ArtifactStagingDirectory)/ipa'
+        artifact: Mixer-iPhone
+        displayName: Publish Mixer-Luma.ipa
