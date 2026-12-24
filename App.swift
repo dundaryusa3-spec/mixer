@@ -208,6 +208,11 @@ struct Home:View {
       Menu("Workflow seç"){ForEach(m.workflows,id:\.self){file in Button(file){m.target.workflow=file
        if ["glassflow.yml","animeflow.yml","mixer-ipa.yml"].contains(file){m.target.branch="ios-"+file.replacingOccurrences(of:"-ipa",with:"").replacingOccurrences(of:".yml",with:"")+"-expo"}}}}.foregroundStyle(jade)
      }
+     HStack{
+      ForEach(["AnimeFlow","GlassFlow","Mixer"],id:\.self){n in
+       Button(n){let value=n.lowercased();m.target.workflow=value+(n=="Mixer" ? "-ipa.yml":".yml");m.target.branch="ios-"+value+"-expo"}.font(.caption.bold()).foregroundStyle(violet).padding(8).background(violet.opacity(0.09),in:Capsule())
+      }
+     }
      Text("Elle başlatılabilen bir workflow seç. Gerekli inputs değerlerini Body’ye gir.").font(.caption).foregroundStyle(.secondary)
     }else if m.action != .history{
      TextField("Çalışma ID’si",text:$m.target.run).keyboardType(.URL).field()
@@ -222,7 +227,7 @@ struct Home:View {
     }
    }else if m.parameter==1{
     Text("Headers").font(.headline)
-    Text("Accept: application/vnd.github+json\nX-Expo-Api-Version: 2026-03-10\nAuthorization: "+(Vault.get("expo").isEmpty ? "—":"Bearer ••••••")).font(.caption.monospaced()).textSelection(.enabled)
+    Text("Content-Type: application/json\nAuthorization: "+(Vault.get("expo").isEmpty ? "—":"Bearer ••••••")).font(.caption.monospaced()).textSelection(.enabled)
    }else if m.parameter==2{
     Text("Workflow inputs").font(.headline)
     if m.action == .start{
@@ -332,6 +337,7 @@ struct Home:View {
     ForEach(m.jobs.indices,id:\.self){i in
      let job=m.jobs[i]
      Text(str(job,"name")+" · "+str(job,"status")).font(.subheadline.bold())
+     if let raw=m.reply?.object["url"] as? String,let url=URL(string:raw+"#job-"+str(job,"id")),url.host=="expo.dev" {Link("Expo günlüğünü aç",destination:url).foregroundStyle(violet)}
      ForEach((job["steps"] as? [Map] ?? []).indices,id:\.self){j in
       let step=(job["steps"] as? [Map] ?? [])[j]
       let status=str(step,"conclusion").isEmpty ? str(step,"status"):str(step,"conclusion")
@@ -413,7 +419,7 @@ struct Home:View {
    Toggle("Sonuç bildirimleri",isOn:$notify).onChange(of:notify){_,v in if v{Task{notify=(try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) ?? false}}}
    Text("Takip uygulama açıkken çalışır. Takibi durdurmak Expo çalışmasını iptal etmez.").font(.caption).foregroundStyle(.secondary)
    Divider()
-   Text("GlassFlow 2.0").font(.caption.monospaced())
+   Text("GlassFlow 2.1").font(.caption.monospaced())
   }
  }
 }
