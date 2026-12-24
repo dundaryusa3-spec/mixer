@@ -1,0 +1,28 @@
+version: 2.1
+jobs:
+  mixer-ipa:
+    macos:
+      xcode: "26.5"
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Build Mixer iPhone IPA
+          no_output_timeout: 40m
+          command: |
+            set -euo pipefail
+            if [[ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)" != "24" ]]; then
+              npm install --prefix "$HOME/mixer-node" --no-audit --no-fund node@24
+              export PATH="$HOME/mixer-node/node_modules/.bin:$PATH"
+            fi
+            bash build.sh
+      - store_artifacts:
+          path: Mixer-Luma.ipa
+          destination: Mixer-Luma.ipa
+workflows:
+  mixer-iphone:
+    jobs:
+      - mixer-ipa:
+          filters:
+            branches:
+              only: ios-mixer-circleci
