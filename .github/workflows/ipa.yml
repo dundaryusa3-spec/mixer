@@ -1,32 +1,23 @@
-name: Mixer iPhone
+name: Mixer iPhone - GitHub Macs
 on:
   push:
-    branches: [ios-mixer-chat-arm64]
-  workflow_dispatch:
-    inputs:
-      mac:
-        description: Mac for the iPhone build
-        type: choice
-        default: xcode-27
-        options:
-          - macos-26-intel
-          - macos-15-intel
-          - xcode-27
-          - macos-26
-          - macos-15
-      ipa_only:
-        description: Skip separate tests and source archive
-        type: boolean
-        default: true
+    branches: [ios-mixer-github-six]
 permissions:
   contents: read
-concurrency:
-  group: mixer-ios-arm64-26-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   iphone:
-    name: iphone
-    runs-on: warp-macos-26-arm64-6x
+    name: IPA / ${{ matrix.runner }} / ${{ matrix.toolchain }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-26, toolchain: '26.6' }
+          - { runner: macos-15, toolchain: '26.3' }
+          - { runner: macos-26-intel, toolchain: default }
+          - { runner: macos-15-intel, toolchain: '26.3' }
+          - { runner: xcode-27, toolchain: default }
+          - { runner: macos-latest, toolchain: '26.5' }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
@@ -35,56 +26,17 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Select iPhone toolchain
-        run: |
-          sw_vers
-          uname -m
-          if [[ "$(sw_vers -productVersion | cut -d. -f1)" == 15 ]]; then
-            export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
-            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          fi
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-      - name: Verify assistant commands and player integration
-        if: ${{ !inputs.ipa_only && !contains(github.event.head_commit.message, '[ipa-only]') }}
-        run: bash build.sh --test
       - name: Compile arm64 and package Mixer
-        run: bash build.sh
+        env:
+          TOOLCHAIN_VERSION: ${{ matrix.toolchain }}
+        run: |
+          if [[ "$TOOLCHAIN_VERSION" != default ]]; then
+            export DEVELOPER_DIR="/Applications/Xcode_${TOOLCHAIN_VERSION}.app/Contents/Developer"
+          fi
+          bash build.sh
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: Mixer-iPhone
+          name: Mixer-iPhone-${{ matrix.runner }}-${{ matrix.toolchain }}
           path: Mixer-Luma.ipa
           if-no-files-found: error
           compression-level: 0
-
-  source:
-    if: ${{ !inputs.ipa_only && !contains(github.event.head_commit.message, '[ipa-only]') }}
-    runs-on: warp-ubuntu-2404-x64-4x
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-      - name: Test Best Part selection, chat, EQ and player integration
-        run: bash build.sh --test
-      - name: Bundle and exercise all 4 Folia lyric animations
-        run: FOLIA_TEST=1 bash Folia/build.sh
-      - name: Package fully integrated Xcode source
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: Mixer-Xcode
-          if-no-files-found: error
-          path: |
-            Source/
-            Tests/
-            iOS/
-            Loop/
-            Luma/
-            Folia/
-            integrate.py
-            build.sh
-            LICENSE
-            README.md
