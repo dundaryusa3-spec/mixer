@@ -81,23 +81,62 @@ struct FoliaStyleMenu: View {
     }
 }
 
-private func waitingForVocals(_ lines: [LyricLine], at position: Double, duration: Double) -> Bool {
-    guard let i = Lyrics.index(of: position, in: lines) else { return true }
-    let line = lines[i]
-    let next = i + 1 < lines.count ? lines[i + 1].time : duration
-    let words = line.words + line.background
-    if words.isEmpty {
-        if line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
-        // Plain LRC uses the next start as a synthetic end. Estimate only in long gaps.
-        if let end = line.end, end > line.time, (next <= 0 || end < next) {
-            return position >= end && (next <= 0 || next - end >= 0.8)
+// Measure the entire break, not the time left when the player seeks into it.
+private func vocalBreaks(_ lines: [LyricLine], duration: Double, offset: Double) -> [Range<Double>] {
+    guard !lines.isEmpty else { return [] }
+    var gaps: [Range<Double>] = []
+    var through = -offset
+    for (i, line) in lines.enumerated() {
+        let words = line.words + line.background
+        if words.isEmpty && line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+        let start = words.map(\.start).min() ?? line.time
+        if start > through { gaps.append(through..<start) }
+        let next = i + 1 < lines.count ? lines[i + 1].time : duration - offset
+        let end: Double
+        if let last = words.map(\.end).max(), last > start {
+            end = last
+        } else if let stamp = line.end, stamp > start, next <= 0 || stamp < next {
+            end = stamp
+        } else {
+            // Plain LRC may substitute the following timestamp for a missing end.
+            let estimate = start + min(8.0, max(4.0, Double(line.text.count) * 0.14))
+            end = next - estimate >= 4 ? estimate : max(start, next)
         }
-        let length = min(8.0, max(4.0, Double(line.text.count) * 0.14))
-        return next - line.time >= length + 4 && position >= line.time + length
+        through = max(through, end)
     }
-    if let first = words.map(\.start).min(), position < first { return true }
-    let end = words.map(\.end).max() ?? line.time
-    return position >= end && (next <= 0 || next - end >= 0.8)
+    if duration - offset > through { gaps.append(through..<(duration - offset)) }
+    return gaps
+}
+
+// Feather only the inset WebKit scene. Keep the full-screen scene and buttons intact.
+private struct LyricEdgeBlend: ViewModifier {
+    let backdrop: Bool
+
+    func body(content: Content) -> some View {
+        if backdrop {
+            content
+        } else {
+            content
+                .mask {
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black.opacity(0.16), location: 0.04),
+                        .init(color: .black, location: 0.18),
+                        .init(color: .black, location: 0.82),
+                        .init(color: .black.opacity(0.16), location: 0.96),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                    .mask {
+                        LinearGradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black, location: 0.04),
+                            .init(color: .black, location: 0.96),
+                            .init(color: .clear, location: 1)
+                        ], startPoint: .leading, endPoint: .trailing)
+                    }
+                }
+        }
+    }
 }
 
 struct FoliaLyrics: View {
@@ -125,9 +164,12 @@ struct FoliaLyrics: View {
                                  reduced: reduceMotion || !app.settings.lyricsMotion,
                                  daylight: !backdropOnly && scheme == .light,
                                  scale: Double(LyricsStyle(app.settings).fontSize / 30))
+        let breaks = vocalBreaks(lines, duration: player.duration, offset: offset)
         TimelineView(.periodic(from: .now, by: 0.1)) { context in
             let playback = player.position(at: context.date)
-            let waiting = waitingForVocals(lines, at: playback - offset, duration: player.duration - offset)
+            let now = playback - offset
+            let gap = breaks.first { $0.contains(now) }
+            let waiting = backdropOnly || gap != nil
             let time = playback + SyncedLyrics.lead - offset
             let current = Lyrics.index(of: time, in: lines)
             Group {
@@ -137,6 +179,7 @@ struct FoliaLyrics: View {
                                 bands: player.mixerSpectrum,
                                 seek: { player.seek(to: max(0, $0 + offset)) },
                                 failure: { failed = mode })
+                        .modifier(LyricEdgeBlend(backdrop: backdropOnly))
                         .overlay(alignment: .bottomTrailing) {
                             if !waiting, let current, lines.indices.contains(current) {
                                 Button { share(lines[current]) } label: {
@@ -146,7 +189,7 @@ struct FoliaLyrics: View {
                         }
                 } else if !backdropOnly {
                     AuroraLyrics(lines: lines, current: current, waiting: waiting,
-                                 interlude: Interlude(lines: lines, current: current, time: time),
+                                 interlude: nil,
                                  offset: offset, extra: extra, share: share)
                         .overlay(alignment: .bottom) {
                             if failed == mode {
@@ -157,13 +200,8 @@ struct FoliaLyrics: View {
                 }
             }
             .overlay {
-                if waiting && !backdropOnly {
-                    let now = playback - offset
-                    let i = Lyrics.index(of: now, in: lines) ?? -1
-                    let first = i >= 0 ? lines[i].words.first?.start : nil
-                    let next = lines.indices.contains(i + 1) ? lines[i + 1].time : player.duration - offset
-                    let target = (first ?? now) > now ? (first ?? next) : next
-                    VocalCue(position: now, remaining: target > 0 ? target - now : 1,
+                if let gap, gap.upperBound - gap.lowerBound >= 4.0 {
+                    VocalCue(position: now, remaining: gap.upperBound - now,
                              still: reduceMotion || !app.settings.lyricsMotion)
                 }
             }
