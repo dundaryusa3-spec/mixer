@@ -1,0 +1,37 @@
+format_version: "13"
+default_step_lib_source: https://github.com/bitrise-io/bitrise-steplib.git
+project_type: ios
+workflows:
+  primary:
+    title: Mixer iPhone IPA
+    description: Use a macOS stack with Xcode 26 or newer. Re-sign the IPA locally in ESign.
+    steps:
+      - git-clone: {}
+      - script:
+          title: Build Mixer for arm64 iPhone
+          inputs:
+            - content: |-
+                #!/bin/bash
+                set -euo pipefail
+                cd "$BITRISE_SOURCE_DIR"
+                if [[ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)" != "24" ]]; then
+                  export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+                  if [[ -s "$NVM_DIR/nvm.sh" ]]; then
+                    set +u
+                    source "$NVM_DIR/nvm.sh"
+                    nvm install 24
+                    nvm use 24
+                    set -u
+                  else
+                    npm install --prefix "$BITRISE_SOURCE_DIR/.node24" --no-audit --no-fund node@24
+                    export PATH="$BITRISE_SOURCE_DIR/.node24/node_modules/.bin:$PATH"
+                  fi
+                fi
+                bash build.sh
+                cp Mixer-Luma.ipa "$BITRISE_DEPLOY_DIR/Mixer-Luma.ipa"
+      - deploy-to-bitrise-io:
+          is_always_run: false
+          inputs:
+            - deploy_path: "$BITRISE_DEPLOY_DIR/Mixer-Luma.ipa"
+            - is_enable_public_page: "false"
+            - notify_user_groups: ""
