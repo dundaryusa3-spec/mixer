@@ -43,7 +43,7 @@ extension View {
 }
 struct Home:View {
  @ObservedObject var m:Model
- @State var key=Vault.get("github")
+ @State var key=Vault.get("expo")
  @State var search=""
  @State var searching=false
  @State var presets=false
@@ -132,7 +132,7 @@ struct Home:View {
  func reload()async{
   do{
    let repo=m.target.repo
-   let r=try await GH.call(repo+"/actions/runs?per_page=40")
+   let r=try await Expo.history(repo)
    guard repo==m.target.repo else{return}
    guard r.code==200 else{throw Problem("HTTP \(r.code) · "+str(r.object,"message"))}
    recent=r.object["workflow_runs"] as? [Map] ?? []
@@ -160,7 +160,7 @@ struct Home:View {
     Menu{
      Button("Yeni istek"){m.prepare(.history);m.inputs=""}
      Button("Kaydedilenler"){presets=true}
-     Button("İstek yolunu kopyala"){UIPasteboard.general.string="https://api.github.com/repos/"+m.path}
+     Button("İstek yolunu kopyala"){UIPasteboard.general.string="https://api.expo.dev/"+m.path}
      if m.tracking{Button("Takibi durdur"){m.stop()}}
     }label:{Image(systemName:"ellipsis").frame(height:38)}
    }.padding(.horizontal,13).foregroundStyle(violet).glassEffect()
@@ -172,9 +172,9 @@ struct Home:View {
     ForEach(Action.allCases,id:\.rawValue){a in Button(a.rawValue){m.prepare(a)}}
    }label:{HStack(spacing:4){Text(m.action.post ? "POST":"GET").font(.system(.caption,design:.monospaced).bold());Image(systemName:"chevron.down").font(.caption2)}.padding(11).foregroundStyle(m.action.post ? Color.blue:jade).background((m.action.post ? Color.blue:jade).opacity(0.12),in:Capsule())}.disabled(m.working)
    if m.response {
-    ScrollView(.horizontal,showsIndicators:false){Text("api.github.com/repos/"+m.path).font(.system(.caption,design:.monospaced)).lineLimit(1)}
+    ScrollView(.horizontal,showsIndicators:false){Text("api.expo.dev/"+m.path).font(.system(.caption,design:.monospaced)).lineLimit(1)}
    }else{
-    TextField("sahip/depo",text:$m.target.repo).font(.system(.subheadline,design:.monospaced).weight(.semibold)).autocorrectionDisabled().textInputAutocapitalization(.never)
+    TextField("@hesap/proje veya ID",text:$m.target.repo).font(.system(.subheadline,design:.monospaced).weight(.semibold)).autocorrectionDisabled().textInputAutocapitalization(.never)
    }
    Button{
     if m.working{m.stop();if m.reply==nil{m.response=false}}
@@ -197,7 +197,7 @@ struct Home:View {
   VStack(alignment:.leading,spacing:12){
    if m.parameter==0{
     Text(m.action.rawValue).font(.title3.bold())
-    Text("GitHub Actions · "+m.target.repo).font(.subheadline).foregroundStyle(.secondary)
+    Text("Expo Workflows · "+m.target.repo).font(.subheadline).foregroundStyle(.secondary)
     if m.action == .start{
      TextField("Dal veya etiket",text:$m.target.branch).field()
      HStack{
@@ -205,11 +205,12 @@ struct Home:View {
       Button{Task{await m.discover()}}label:{Image(systemName:"arrow.clockwise.circle.fill").font(.title).foregroundStyle(jade)}
      }
      if !m.workflows.isEmpty{
-      Menu("Workflow seç"){ForEach(m.workflows,id:\.self){file in Button(file){m.target.workflow=file}}}.foregroundStyle(jade)
+      Menu("Workflow seç"){ForEach(m.workflows,id:\.self){file in Button(file){m.target.workflow=file
+       if ["glassflow.yml","animeflow.yml","mixer-ipa.yml"].contains(file){m.target.branch="ios-"+file.replacingOccurrences(of:"-ipa",with:"").replacingOccurrences(of:".yml",with:"")+"-expo"}}}}.foregroundStyle(jade)
      }
      Text("Elle başlatılabilen bir workflow seç. Gerekli inputs değerlerini Body’ye gir.").font(.caption).foregroundStyle(.secondary)
     }else if m.action != .history{
-     TextField("Çalışma ID’si",text:$m.target.run).keyboardType(.numberPad).field()
+     TextField("Çalışma ID’si",text:$m.target.run).keyboardType(.URL).field()
     }
     HStack{
      Button("Yapıştır",systemImage:"doc.on.clipboard"){paste()}.padding(9).background(jade.opacity(0.13),in:Capsule())
@@ -221,7 +222,7 @@ struct Home:View {
     }
    }else if m.parameter==1{
     Text("Headers").font(.headline)
-    Text("Accept: application/vnd.github+json\nX-GitHub-Api-Version: 2026-03-10\nAuthorization: "+(Vault.get("github").isEmpty ? "—":"Bearer ••••••")).font(.caption.monospaced()).textSelection(.enabled)
+    Text("Accept: application/vnd.github+json\nX-Expo-Api-Version: 2026-03-10\nAuthorization: "+(Vault.get("expo").isEmpty ? "—":"Bearer ••••••")).font(.caption.monospaced()).textSelection(.enabled)
    }else if m.parameter==2{
     Text("Workflow inputs").font(.headline)
     if m.action == .start{
@@ -238,21 +239,17 @@ struct Home:View {
    VStack(alignment:.leading,spacing:6){
     HStack{Image(systemName:a.icon).font(.title3);Spacer();Text(a.post ? "POST":"GET").font(.caption2.monospaced().bold()).padding(4).background(c.opacity(0.13),in:Capsule())}.foregroundStyle(c)
     Text(a.rawValue).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.73)
-    Text(a.post ? "Workflow · JSON":a == .files ? "IPA · ZIP":a == .status ? "Jobs · Live":"Actions · Runs").font(.caption.monospaced()).foregroundStyle(.secondary)
+    Text(a.post ? "Workflow · JSON":a == .files ? "IPA · ZIP":a == .status ? "Jobs · Live":"Expo · Runs").font(.caption.monospaced()).foregroundStyle(.secondary)
    }.padding(12).background(c.opacity(0.075),in:RoundedRectangle(cornerRadius:15)).overlay(RoundedRectangle(cornerRadius:15).stroke(c.opacity(m.action==a ? 0.7:0.19)))
   }
  }
  func paste(){
   guard let value=UIPasteboard.general.string?.trimmingCharacters(in:.whitespacesAndNewlines) else{return}
-  if let url=URL(string:value),url.host=="github.com"{
-   let parts=url.path.split(separator:"/");guard parts.count>=2 else{return}
-   m.target.repo=parts.prefix(2).joined(separator:"/")
-   if parts.count>=5 && parts[3]=="runs"{m.prepare(.status);m.target.run=String(parts[4])}
-  }else if UInt64(value) != nil{m.prepare(.status);m.target.run=value}
-  else if value.split(separator:"/").count==2{m.target.repo=value}
-  else{m.message="GitHub depo veya çalışma bağlantısı yapıştır."}
+  if let url=URL(string:value),url.host=="expo.dev",UUID(uuidString:url.lastPathComponent) != nil {m.prepare(.status);m.target.run=url.lastPathComponent}
+  else if UUID(uuidString:value) != nil && (m.action == .status || m.action == .files){m.target.run=value}
+  else if UUID(uuidString:value) != nil || value.hasPrefix("@"){m.target.repo=value}
+  else{m.message="Expo proje ID’si veya çalışma bağlantısı yapıştır."}
  }
-
  var waiting:some View{
   TimelineView(.periodic(from:m.since,by:0.08)){ctx in
    let t=max(0,ctx.date.timeIntervalSince(m.since))
@@ -266,7 +263,7 @@ struct Home:View {
     }.frame(height:175)
     Text(m.transfer ? "Dosya indiriliyor…":"Yanıt bekleniyor…").font(.headline)
     Text("\(Int(t*1000)) ms").font(.title3.monospaced().bold()).foregroundStyle(jade)
-    Text("api.github.com").font(.caption.monospaced()).foregroundStyle(.secondary)
+    Text("api.expo.dev").font(.caption.monospaced()).foregroundStyle(.secondary)
     Button("İptal",systemImage:"xmark"){m.stop();if m.reply==nil{m.response=false}}.padding(10).background(.gray.opacity(0.13),in:Capsule())
    }.frame(maxWidth:.infinity,maxHeight:.infinity).pane()
   }
@@ -334,7 +331,7 @@ struct Home:View {
    if m.action == .status || m.action == .start {
     ForEach(m.jobs.indices,id:\.self){i in
      let job=m.jobs[i]
-     Text(str(job,"name")).font(.subheadline.bold())
+     Text(str(job,"name")+" · "+str(job,"status")).font(.subheadline.bold())
      ForEach((job["steps"] as? [Map] ?? []).indices,id:\.self){j in
       let step=(job["steps"] as? [Map] ?? [])[j]
       let status=str(step,"conclusion").isEmpty ? str(step,"status"):str(step,"conclusion")
@@ -400,12 +397,12 @@ struct Home:View {
  }
  var auth:some View{
   VStack(alignment:.leading,spacing:12){
-   Label("GitHub",systemImage:"key.fill").font(.headline)
-   SecureField("GitHub token",text:$key).field()
+   Label("Expo",systemImage:"key.fill").font(.headline)
+   SecureField("Expo token",text:$key).field()
    Button("Anahtar Zinciri’ne kaydet"){
-    m.message=Vault.save("github",key.trimmingCharacters(in:.whitespacesAndNewlines)) ? "Kaydedildi.":"Anahtar Zinciri’ne erişilemedi."
+    m.message=Vault.save("expo",key.trimmingCharacters(in:.whitespacesAndNewlines)) ? "Kaydedildi.":"Anahtar Zinciri’ne erişilemedi."
    }.foregroundStyle(jade).bold()
-   Text("Actions okuma izniyle durum ve dosyalara erişebilirsin. Derleme başlatmak için yazma izni gerekir. Anahtarı silmek için alanı boş kaydet.").font(.footnote).foregroundStyle(.secondary)
+   Text("Expo erişim anahtarını gir. Anahtarı silmek için alanı boş kaydet.").font(.footnote).foregroundStyle(.secondary)
   }
  }
  var settings:some View{
@@ -414,9 +411,9 @@ struct Home:View {
    Divider()
    Toggle("Canlı Etkinlik",isOn:$pulse)
    Toggle("Sonuç bildirimleri",isOn:$notify).onChange(of:notify){_,v in if v{Task{notify=(try? await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound])) ?? false}}}
-   Text("Takip uygulama açıkken çalışır. Takibi durdurmak GitHub çalışmasını iptal etmez.").font(.caption).foregroundStyle(.secondary)
+   Text("Takip uygulama açıkken çalışır. Takibi durdurmak Expo çalışmasını iptal etmez.").font(.caption).foregroundStyle(.secondary)
    Divider()
-   Text("GlassFlow 1.2").font(.caption.monospaced())
+   Text("GlassFlow 2.0").font(.caption.monospaced())
   }
  }
 }
