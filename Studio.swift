@@ -1,4 +1,6 @@
 import SwiftUI
+import Combine
+import CoreTransferable
 import AVFoundation
 import ActivityKit
 import PhotosUI
@@ -45,7 +47,7 @@ func copyIn(_ url:URL)throws->URL{
  var total:Double{score?.total ?? 0}
  var current:Shot?{guard let s=score,s.shots.indices.contains(selected) else{return nil};return s.shots[selected]}
  init(){
-  seekToken=player.addPeriodicTimeObserver(forInterval:clock(0.1),queue:.main){[weak self] time in
+  seekToken=player.addPeriodicTimeObserver(forInterval:mediaTime(0.1),queue:.main){[weak self] time in
    Task{@MainActor in
     guard let self,self.playing else{return}
     self.position=time.seconds
@@ -60,7 +62,7 @@ func copyIn(_ url:URL)throws->URL{
   if position>=total-0.12{seek(0)}
   playing=true;player.play()
  }
- func seek(_ t:Double){position=max(0,min(t,total));player.seek(to:clock(position),toleranceBefore:.zero,toleranceAfter:.zero)}
+ func seek(_ t:Double){position=max(0,min(t,total));player.seek(to:mediaTime(position),toleranceBefore:.zero,toleranceAfter:.zero)}
  func select(_ index:Int){
   guard let s=score,s.shots.indices.contains(index) else{return}
   selected=index;pause();seek(s.shots.prefix(index).reduce(0){$0+$1.duration}+0.02)
@@ -168,7 +170,10 @@ func copyIn(_ url:URL)throws->URL{
    defer{ticker.cancel();Task{await activity?.end(nil,dismissalPolicy:.immediate)}}
    try await session.export(to:url,as:.mp4)
    let asset=AVURLAsset(url:url)
-   guard let track=asset.tracks(withMediaType:.video).first,Int(track.naturalSize.width)==width else{throw Issue("Çıktı çözünürlüğü doğrulanamadı. Dosyalar uygulamasını kontrol et.")}
+   let tracks=try await asset.loadTracks(withMediaType:.video)
+   guard let track=tracks.first else{throw Issue("Video kanalı yok.")}
+   let size=try await track.load(.naturalSize)
+   guard Int(size.width)==width else{throw Issue("Çıktı çözünürlüğü doğrulanamadı. Dosyalar uygulamasını kontrol et.")}
    self.output=url
   }
  }

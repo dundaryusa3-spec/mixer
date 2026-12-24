@@ -8,7 +8,7 @@ struct Issue:LocalizedError {
  init(_ text:String){self.text=text}
  var errorDescription:String?{text}
 }
-func clock(_ seconds:Double)->CMTime{CMTime(seconds:seconds,preferredTimescale:600)}
+func mediaTime(_ seconds:Double)->CMTime{CMTime(seconds:seconds,preferredTimescale:600)}
 let looks=["Rage","AMV","Phonk","Emotional","Manga","Cinematic","Dark Aura"]
 let effects=["Speed Ramp","Motion Blur","Beat Shake","RGB Split","Flash","Glow","Velocity","Manga Panel","3D Zoom","Impact","Glitch","VHS","Mask"]
 let defaultsFX:[[Int]]=[[0,2,9],[1,5,8],[2,3,6,10],[5],[7,9,12],[1,8],[3,5,11]]
@@ -46,7 +46,7 @@ enum Scout {
  static func focus(_ cg:CGImage)->Double {
   let r=VNGenerateAttentionBasedSaliencyImageRequest()
   try? VNImageRequestHandler(cgImage:cg,options:[:]).perform([r])
-  if let box=r.results?.first?.salientObjects?.first?.boundingBox{return Double(box.midX)}
+  if let obs=r.results?.first as? VNSaliencyImageObservation,let box=obs.salientObjects?.first?.boundingBox{return Double(box.midX)}
   return 0.5
  }
  static func scan(_ url:URL,progress:@escaping(Double)->Void)throws->([Frame],Double){
@@ -55,7 +55,7 @@ enum Scout {
   guard length.isFinite,length>=0.5,!asset.tracks(withMediaType:.video).isEmpty else{throw Issue("Video okunamadı. En az yarım saniyelik bir video seç.")}
   let gen=AVAssetImageGenerator(asset:asset)
   gen.maximumSize=CGSize(width:320,height:320);gen.appliesPreferredTrackTransform=true
-  gen.requestedTimeToleranceAfter=clock(0.18);gen.requestedTimeToleranceBefore=clock(0.18)
+  gen.requestedTimeToleranceAfter=mediaTime(0.18);gen.requestedTimeToleranceBefore=mediaTime(0.18)
   var frames=[Frame](),prev=[UInt8]()
   let n=min(180,max(1,Int(length/0.85)))
   for i in 0..<n{
@@ -63,14 +63,15 @@ enum Scout {
    progress(Double(i+1)/Double(n))
    autoreleasepool {
     let t=Double(i)*length/Double(n)
-    guard let cg=try? gen.copyCGImage(at:clock(t),actualTime:nil) else{return}
+    guard let cg=try? gen.copyCGImage(at:mediaTime(t),actualTime:nil) else{return}
     var pixels=[UInt8](repeating:0,count:32*18)
     pixels.withUnsafeMutableBytes{p in
      let ctx=CGContext(data:p.baseAddress,width:32,height:18,bitsPerComponent:8,bytesPerRow:32,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:0)
      ctx?.draw(cg,in:CGRect(x:0,y:0,width:32,height:18))
     }
     let delta=zip(pixels,prev).reduce(0){sum,pair in sum+abs(Int(pair.0)-Int(pair.1))}
-    let brightness=Double(pixels.reduce(0){$0+Int($1)})/576
+    let total:Int=pixels.reduce(0){$0+Int($1)}
+    let brightness:Double=Double(total)/576.0
     prev=pixels
     let feature=VNGenerateImageFeaturePrintRequest()
     try? VNImageRequestHandler(cgImage:cg,options:[:]).perform([feature])
@@ -113,7 +114,8 @@ enum Scout {
    let variation=variant==0 ? 0:sin(Double(variant)*13.7+f.second*2.4)*36
    return value+variation-Double(distance)*130
   }
-  let sorted=frames.map{($0,rank($0))}.sorted{$0.1>$1.1}.map{$0.0}
+  let ranked:[(Frame,Double)]=frames.map{frame in (frame,rank(frame))}
+  let sorted:[Frame]=ranked.sorted{a,b in a.1>b.1}.map{pair in pair.0}
   var result=[Shot](),cursor=0.0
   let goal=min(length,seconds)
   let pace=[1.15,2.25,1.35,3.8,1.8,3.5,2.15][style]
@@ -172,8 +174,8 @@ enum Engine{
    let curve:[Double]=score.fx.contains(0) ? [0.15,0.25,0.40,0.20] : score.fx.contains(6) ? [0.33,0.17,0.17,0.33]:[1]
    for (i,fraction) in curve.enumerated(){
     let piece=shot.length/Double(curve.count)
-    let range=CMTimeRange(start:clock(shot.start+piece*Double(i)),duration:clock(piece))
-    let time=clock(shot.duration*fraction)
+    let range=CMTimeRange(start:mediaTime(shot.start+piece*Double(i)),duration:mediaTime(piece))
+    let time=mediaTime(shot.duration*fraction)
     let placed=CMTimeRange(start:at,duration:range.duration)
     try track.insertTimeRange(range,of:source,at:at)
     track.scaleTimeRange(placed,toDuration:time)
@@ -198,7 +200,7 @@ enum Engine{
   }
   mix.inputParameters=params
   let list=layers
-  let vc=AVVideoComposition(asset:comp,applyingCIFiltersWithHandler:{request in
+  let vc=AVVideoComposition(asset:comp,applyingCIFiltersWithHandler:{(request:AVAsynchronousCIImageFilteringRequest) in
    let t=request.compositionTime.seconds
    let layer=list.first(where:{$0.end>t}) ?? list.last!
    let frame=paint(request.sourceImage,t,layer,score,w,h)

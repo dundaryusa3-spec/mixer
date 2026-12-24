@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 let rose=Color(red:1,green:0.26,blue:0.44)
 let ice=Color(red:0.57,green:0.91,blue:1)
 let tones:[Color]=[.red,rose,.purple,.orange,.gray,ice,.indigo]
-let tools=["Kurgu","Stil","Efekt","Klip","Ses","Altyazı","Asistan"]
+let toolNames=["Kurgu","Stil","Efekt","Klip","Ses","Altyazı","Asistan"]
 let glyphs=["wand.and.stars","swatchpalette","sparkles","scissors","waveform","captions.bubble","bubble.left.and.text.bubble.right"]
 func stamp(_ t:Double)->String{String(format:"%02d:%02d",Int(max(0,t))/60,Int(max(0,t))%60)}
 @main struct AnimeFlow:App{
@@ -29,11 +29,11 @@ struct Prism:View{
  @Environment(\.accessibilityReduceMotion) var still
  var body:some View{
   TimelineView(.animation(minimumInterval:1.0/30,paused:still)){ctx in
-   Canvas{gc,size in
-    let phase=ctx.date.timeIntervalSinceReferenceDate*0.55
+   Canvas{(gc:inout GraphicsContext,size:CGSize) in
+    let phase:Double=ctx.date.timeIntervalSinceReferenceDate*0.55
     for j in 0..<62{
      let u=CGFloat(j)/62
-     let y=size.height*(0.26+u*0.39)
+     let y:CGFloat=size.height*(0.26+u*0.39)
      let swing=CGFloat(sin(phase+Double(u)*4))*size.height*0.19
      var path=Path()
      path.move(to:CGPoint(x:-5,y:y+swing))
@@ -145,12 +145,12 @@ struct Desk:View{
     }.font(.subheadline).padding(.horizontal,16).frame(height:38).glassEffect().padding(.bottom,9)
    }.frame(maxWidth:.infinity,maxHeight:.infinity)
    HStack{
-    Text(stamp(drag ?? s.position))
+    Text(verbatim:stamp(drag ?? s.position))
     Slider(value:Binding(get:{drag ?? min(s.position,max(0.01,score.total))},set:{drag=$0}),in:0...max(0.01,score.total)){moving in
      if moving{s.pause()}else if let value=drag{s.seek(value);drag=nil}
     }
     Text(stamp(score.total)).foregroundStyle(.secondary)
-   }.font(.caption.monospacedDigit())
+   }.font(.system(.caption,design:.monospaced))
    timeline(score)
    ScrollView{
     panel(score).padding(12).frame(maxWidth:.infinity,alignment:.leading).id(s.tool).transition(.opacity.combined(with:.offset(x:8,y:0)))
@@ -158,9 +158,9 @@ struct Desk:View{
    ScrollViewReader{reader in
     ScrollView(.horizontal,showsIndicators:false){
      HStack(spacing:2){
-      ForEach(tools.indices,id:\.self){i in
+      ForEach(toolNames.indices,id:\.self){i in
        Button{s.tool=i;withAnimation{reader.scrollTo(i,anchor:.center)}}label:{
-        VStack(spacing:4){Image(systemName:glyphs[i]).font(.system(size:17));Text(tools[i]).font(.caption2.bold())}.foregroundStyle(s.tool==i ? Color.white:Color.secondary).frame(width:58,height:50)
+        VStack(spacing:4){Image(systemName:glyphs[i]).font(.system(size:17));Text(toolNames[i]).font(.caption2.bold())}.foregroundStyle(s.tool==i ? Color.white:Color.secondary).frame(width:58,height:50)
         .background{if i==s.tool{Capsule().fill(rose.opacity(0.56)).matchedGeometryEffect(id:"tool",in:glass)}}
        }.id(i)
       }
@@ -173,16 +173,17 @@ struct Desk:View{
   ScrollViewReader{reader in
    ScrollView(.horizontal,showsIndicators:false){
     HStack(spacing:3){
-     ForEach(Array(score.shots.enumerated()),id:\.element.id){i,shot in
+     ForEach(score.shots.indices,id:\.self){i in
+      let shot=score.shots[i]
       Button{s.select(i)}label:{
        VStack(spacing:3){
         ZStack(alignment:.bottomLeading){
-         if let image=shot.image{Image(uiImage:image).resizable().scaledToFill().frame(width:max(54,shot.duration*30),height:39).clipped()}
+         if let image=shot.image{Image(uiImage:image).resizable().scaledToFill().frame(width:CGFloat(max(54.0,shot.duration*30.0)),height:39).clipped()}
          Text(String(format:" %.1fs ",shot.duration)).font(.caption2.monospacedDigit()).background(.black.opacity(0.55),in:Capsule()).padding(3)
         }.clipShape(RoundedRectangle(cornerRadius:8)).overlay(RoundedRectangle(cornerRadius:8).stroke(i==s.selected ? rose:.clear,lineWidth:2))
         Capsule().fill(shot.title.isEmpty ? .white.opacity(0.1):.yellow).frame(height:5)
         Capsule().fill(score.music == nil ? .white.opacity(0.1):ice).frame(height:5)
-       }.frame(width:max(54,shot.duration*30)).padding(1)
+       }.frame(width:CGFloat(max(54.0,shot.duration*30.0))).padding(1)
       }.id(i)
      }
     }
@@ -192,7 +193,16 @@ struct Desk:View{
 
  @ViewBuilder func panel(_ score:Score)->some View{
   switch s.tool{
-  case 0:
+  case 0:cutPanel(score)
+  case 1:stylePanel(score)
+  case 2:effectPanel(score)
+  case 3:clip(score)
+  case 4:soundPanel(score)
+  case 5:captionPanel(score)
+  default:chatPanel(score)
+  }
+ }
+ @ViewBuilder func cutPanel(_ score:Score)->some View{
    VStack(spacing:9){
     Picker("Süre",selection:$s.seconds){ForEach([15,30,45,60],id:\.self){n in Text("\(n) sn").tag(Double(n))}}.pickerStyle(.segmented)
     HStack{
@@ -200,7 +210,8 @@ struct Desk:View{
      Button("Alternatif \(s.variant+1)"){s.variant+=1;s.auto(score.look)}.buttonStyle(.glass)
     }.font(.subheadline)
    }
-  case 1:
+ }
+ @ViewBuilder func stylePanel(_ score:Score)->some View{
    ScrollView(.horizontal,showsIndicators:false){
     HStack{
      ForEach(looks.indices,id:\.self){i in
@@ -214,7 +225,8 @@ struct Desk:View{
      }
     }.padding(2)
    }
-  case 2:
+ }
+ @ViewBuilder func effectPanel(_ score:Score)->some View{
    VStack{
     ScrollView(.horizontal,showsIndicators:false){HStack{
      ForEach(effects.indices,id:\.self){i in
@@ -225,8 +237,8 @@ struct Desk:View{
     }}
     HStack{Text("Yoğunluk").font(.caption);Slider(value:$intensity,in:0...1){moving in if !moving{s.edit{$0.strength=intensity}}}}.onAppear{intensity=score.strength}
    }
-  case 3:clip(score)
-  case 4:
+ }
+ @ViewBuilder func soundPanel(_ score:Score)->some View{
    VStack(alignment:.leading){
     HStack{
      Button("Müzik ekle"){audio=true;importer=true}.buttonStyle(.glass)
@@ -237,7 +249,8 @@ struct Desk:View{
     }
     HStack{Text("Video");Button("−"){s.edit{$0.original=max(0,$0.original-0.1)}};Text("\(Int(score.original*100))%");Button("+"){s.edit{$0.original=min(1,$0.original+0.1)}};Spacer();Text("Müzik");Button("−"){s.edit{$0.backing=max(0,$0.backing-0.1)}};Text("\(Int(score.backing*100))%");Button("+"){s.edit{$0.backing=min(1,$0.backing+0.1)}}}.font(.caption.bold()).buttonStyle(.glass)
    }
-  case 5:
+ }
+ @ViewBuilder func captionPanel(_ score:Score)->some View{
    VStack{
     HStack{
      Picker("Dil",selection:$s.locale){Text("JP").tag("ja-JP");Text("EN").tag("en-US");Text("TR").tag("tr-TR")}
@@ -249,7 +262,8 @@ struct Desk:View{
      Button("Uygula"){s.edit{$0.shots[s.selected].title=title}}
     }.onChange(of:s.current?.title,initial:true){_,v in title=v ?? ""}
    }
-  default:
+ }
+ @ViewBuilder func chatPanel(_ score:Score)->some View{
    VStack(alignment:.leading,spacing:8){
     Text(s.chat.last ?? "").font(.caption).foregroundStyle(.secondary)
     HStack{
@@ -257,7 +271,6 @@ struct Desk:View{
      Button{s.ask(prompt);prompt=""}label:{Image(systemName:"arrow.up").frame(width:32,height:32)}.disabled(prompt.isEmpty).glassEffect(.regular.tint(rose))
     }
    }
-  }
  }
  @ViewBuilder func clip(_ score:Score)->some View{
   if let shot=s.current{
@@ -284,7 +297,7 @@ struct Desk:View{
   ZStack{
    Color.black.opacity(0.52).ignoresSafeArea()
    VStack(spacing:18){
-    Image(systemName:"sparkles").font(.title).symbolEffect(.pulse)
+    Image(systemName:"sparkles").font(.title).symbolEffect(.pulse,options:.repeating)
     Text(s.job).bold()
     if s.progress>0{ProgressView(value:min(1,s.progress));Text("\(Int(s.progress*100))%").monospacedDigit()}else{ProgressView()}
     if s.translation==nil{

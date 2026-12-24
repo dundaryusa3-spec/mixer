@@ -28,7 +28,7 @@ for n in [2,3]:
  open(app+"/Icon60@%dx.png"%n,"wb").write(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,w,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(data))+chunk(b"IEND",b""))
 PY
 compile() {
- xcrun --sdk iphoneos swiftc -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios26.0 -swift-version 5 -parse-as-library -Xlinker -rpath -Xlinker '@executable_path/Frameworks' "$@"
+ xcrun --sdk iphoneos swiftc -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios26.0 -swift-version 5 -suppress-warnings -parse-as-library -Xlinker -rpath -Xlinker '@executable_path/Frameworks' "$@"
 }
 compile -module-name AnimePulse -application-extension Shared.swift Pulse.swift -o "$W/Pulse"
 compile -module-name AnimeApp Shared.swift App.swift Studio.swift Engine.swift Assist.swift -o "$APP/AnimeFlow"
