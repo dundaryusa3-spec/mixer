@@ -1,0 +1,17 @@
+name: AnimeFlow Swift diagnostics
+on:
+  push:
+    branches: [animeflow-swift-diagnostics]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos swiftc -typecheck -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios26.0 -swift-version 5 -suppress-warnings -parse-as-library Shared.swift App.swift Studio.swift Engine.swift Assist.swift
